@@ -1,3 +1,5 @@
+# Reserved Font Names: PT Serif, Charis SIL and Andika reserve their names, so
+# the converted copies here are renamed (SturdySerif, ClearSerif, EasyRead).
 # SD Card Font Families for CrossPoint Reader
 # Font licenses and copyright notices: licenses/fonts.txt.
 #
@@ -109,8 +111,8 @@ families:
       italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader-Italic%5Bopsz,wght%5D.ttf", variable: {wght: 400, opsz: 16}}
       bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader-Italic%5Bopsz,wght%5D.ttf", variable: {wght: 700, opsz: 16}}
 
-  - name: PTSerif
-    description: "Sturdy transitional serif (Latin, Cyrillic)"
+  - name: SturdySerif
+    description: "Sturdy transitional serif, made from PT Serif (Latin, Cyrillic)"
     scripts: [latin, cyrillic]
     intervals: latin-ext,cyrillic,ipa-chars
     sizes: [8, 10, 12, 14, 16, 18]
@@ -120,8 +122,8 @@ families:
       italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-Italic.ttf"}
       bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-BoldItalic.ttf"}
 
-  - name: CharisSIL
-    description: "Bitstream Charter style serif, very clear on e-ink (Latin, Greek, Cyrillic)"
+  - name: ClearSerif
+    description: "Charter-style serif, very clear on e-ink, made from Charis SIL (Latin, Greek, Cyrillic)"
     scripts: [latin, cyrillic, greek]
     intervals: latin-ext,greek,cyrillic,ipa-chars
     sizes: [8, 10, 12, 14, 16, 18]
@@ -175,8 +177,8 @@ families:
       italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito-Italic%5Bwght%5D.ttf", variable: {wght: 500}}
       bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
 
-  - name: Andika
-    description: "Sans-serif made for easy reading, clear letter shapes (Latin, Cyrillic)"
+  - name: EasyRead
+    description: "Sans-serif with clear letter shapes, made from Andika (Latin, Cyrillic)"
     scripts: [latin, cyrillic]
     intervals: latin-ext,cyrillic,ipa-chars
     sizes: [8, 10, 12, 14, 16, 18]
