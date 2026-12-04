@@ -1,5 +1,7 @@
 #include "InkshelfUi.h"
 
+#include "InkshelfBrand.h"
+
 #include <strings.h>
 
 #include <algorithm>
@@ -53,10 +55,18 @@ void fmtThousands(long v, char* out, size_t n) {
 
 }  // namespace
 
-Ui::Ui(const Library& lib) : lib_(lib) {
+Ui::Ui(const Library& lib, CoverSource* covers) : lib_(lib), covers_(covers) {
   stack_.push_back(View{});
   rebuild();
 }
+
+bool Ui::takePrefsChanged() {
+  const bool c = prefsChanged_;
+  prefsChanged_ = false;
+  return c;
+}
+
+bool Ui::coversOn() const { return prefs_.covers && covers_ && covers_->coverWidth() > 0; }
 
 // ---------------------------------------------------------------- navigation
 
@@ -142,6 +152,7 @@ void Ui::openForPreview(int what, int arg) {
     }
     case 7: nv.screen = Screen::LookNames; nv.look = static_cast<LookKind>(arg); break;
     case 8: nv.screen = Screen::List; nv.filter = Filter::Read; nv.sort = static_cast<Sort>(arg); break;
+    case 10: nv.screen = Screen::Settings; break;
     case 9: {
       nv.screen = Screen::Tiers;
       for (const auto& b : lib_.books())
@@ -165,6 +176,7 @@ void Ui::rebuild() {
     case Screen::LookNames: buildLookNames(); break;
     case Screen::Tiers: buildTiers(); break;
     case Screen::TierSeries: buildTierSeries(); break;
+    case Screen::Settings: buildSettings(); break;
     default: break;
   }
   if (!rows_.empty()) {
@@ -209,7 +221,8 @@ void Ui::buildHome() {
   rows_.push_back({-1, R_SECTION, 0, "Reader", nullptr, 0});
   menu("Files on this card", -1, M_FILES);
   menu("File transfer (Wi-Fi)", -1, M_TRANSFER);
-  menu("Settings", -1, M_SETTINGS);
+  menu("Inkshelf settings", -1, M_INKSETTINGS);
+  menu("Reader settings", -1, M_SETTINGS);
   (void)reading;
 }
 
@@ -519,10 +532,26 @@ void Ui::buildTierSeries() {
   }
 }
 
+void Ui::buildSettings() {
+  rows_.push_back({-1, R_SECTION, 0, "Book lists", nullptr, 0});
+  rows_.push_back({-1, R_PREF, 0, "Book covers", nullptr, 0});
+  if (!covers_ || covers_->coverWidth() == 0)
+    rows_.push_back({-1, R_NOTE, 0, "No covers on this card yet.", "Inkshelf on your PC adds them the next time it syncs.", 0});
+  rows_.push_back({-1, R_SECTION, 0, "Fonts", nullptr, 0});
+  rows_.push_back({-1, R_NOTE, 0, "Font for book text", "Reader settings \xE2\x80\xBA Reader \xE2\x80\xBA Font Family", 0});
+  rows_.push_back({-1, R_NOTE, 0, "Font for menus and these screens", "Reader settings \xE2\x80\xBA Display \xE2\x80\xBA UI Font", 0});
+  rows_.push_back({-1, R_NOTE, 0, "More fonts", "Inkshelf on your PC \xE2\x80\xBA Settings \xE2\x80\xBA Reader fonts", 0});
+  auto owned = [&](const char* t) {
+    owned_.emplace_back(t);
+    return owned_.back().c_str();
+  };
+  rows_.push_back({-1, R_MENU, 0, "Reader settings", owned(""), M_SETTINGS});
+}
+
 bool Ui::selectable(int i) const {
   if (i < 0 || i >= static_cast<int>(rows_.size())) return false;
   const uint8_t k = rows_[i].kind;
-  return k != R_HEAD && k != R_SECTION && k != R_TIERHEAD;
+  return k != R_HEAD && k != R_SECTION && k != R_TIERHEAD && k != R_NOTE;
 }
 
 void Ui::moveSel(int dir, bool page) {
@@ -627,6 +656,7 @@ Action Ui::activate() {
         case M_LOOKUP: nv.screen = Screen::LookKinds; break;
         case M_TIERS: nv.screen = Screen::Tiers; break;
         case M_STATS: nv.screen = Screen::Stats; break;
+        case M_INKSETTINGS: nv.screen = Screen::Settings; break;
         case M_FILES: return Action::Files;
         case M_TRANSFER: return Action::Transfer;
         case M_SETTINGS: return Action::Settings;
@@ -675,6 +705,11 @@ Action Ui::activate() {
         push(nv);
       }
       return Action::None;
+    case R_PREF:
+      if (r.tier == 0) prefs_.covers = !prefs_.covers;
+      prefsChanged_ = true;
+      bigChange_ = true;
+      return Action::None;
     case R_AUTHOR:
       nv.screen = Screen::List;
       nv.filter = Filter::Author;
@@ -703,6 +738,7 @@ Hints Ui::hints() const {
     else if (r.kind == R_BOOK && w.screen == Screen::Home) confirm = lib_.books()[r.book].onCard() ? "Read" : "Details";
     else if (r.kind == R_BOOK) confirm = "Details";
     else if (r.kind == R_NAME && w.screen == Screen::TierSeries) confirm = "Choose";
+    else if (r.kind == R_PREF) confirm = "Switch";
   }
   return {home ? "" : "Back", confirm, "Up", "Down"};
 }
@@ -795,12 +831,20 @@ int Ui::drawHeader(Canvas& c, const char* title, const char* right) {
   const int th = c.lineHeight(Font::TitleBold);
   const int y = 10;
   int x = M;
+  backX_ = -1;
   if (stack_.size() == 1) {
-    // the Inkshelf mark: a little stack of books
-    c.fill(x, y + 4, 7, th - 8, Shade::Black);
-    c.fill(x + 9, y + 1, 7, th - 5, Shade::Black);
-    c.fill(x + 18, y + 6, 6, th - 10, Shade::Dark);
-    x += 32;
+    drawIcon(c, x, y + 1, th - 2);  // the Inkshelf mark
+    x += th + 8;
+  } else if (touch_) {
+    // back arrow to tap
+    const int cy = y + th / 2;
+    c.line(x + 12, cy - 10, x + 2, cy, 3);
+    c.line(x + 2, cy, x + 12, cy + 10, 3);
+    backX_ = 0;
+    backY_ = 0;
+    backW_ = x + 30;
+    backH_ = y + th + 8;
+    x += 26;
   }
   int rw = right && right[0] ? c.textWidth(Font::Small, right) : 0;
   const std::string t = fit(c, Font::TitleBold, title, W - x - M - rw - 12);
@@ -817,7 +861,12 @@ int Ui::rowHeight(const Row& r) const {
   Canvas& c = *measure_;
   const int body = c.lineHeight(Font::Body), small = c.lineHeight(Font::Small);
   switch (r.kind) {
-    case R_BOOK: return body + small + (v().screen == Screen::Home ? 28 : 20);
+    case R_BOOK: {
+      const int text = body + small + (v().screen == Screen::Home ? 28 : 20);
+      return coversOn() ? std::max(text, covers_->coverHeight() + 14) : text;
+    }
+    case R_PREF: return body + 24;
+    case R_NOTE: return small + body + 12;
     case R_HEAD: return body + (r.sub ? small : 0) + 16;
     case R_SECTION: return small + 18;
     case R_MENU: return body + 24;
@@ -860,10 +909,12 @@ void Ui::drawRows(Canvas& c, int y0) {
   int shown = 0;
   const int n = static_cast<int>(rows_.size());
   int i = w.top;
+  hits_.clear();
   for (; i < n; i++) {
     const int h = rowHeight(rows_[i]);
     if (y + h > bottom) break;
     drawRow(c, rows_[i], y, h, i == w.sel);
+    hits_.push_back({i, y, h});
     y += h;
     shown++;
   }
@@ -930,6 +981,7 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
       // segmented control: every sort, the active one dark
       int x = M;
       const int cy = y + 10;
+      sortChipCount_ = 0;
       c.text(Font::Small, x, cy + 2, "Sort");
       x += c.textWidth(Font::Small, "Sort") + 10;
       for (int s = 0; s < static_cast<int>(Sort::Count); s++) {
@@ -937,6 +989,11 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
         if (so == Sort::DateRead && v().filter != Filter::Read) continue;
         const char* label = sortLabel(so);
         drawChip(c, x, cy, label, so == v().sort);
+        if (sortChipCount_ < 8) {
+          sortChipX_[sortChipCount_] = x;
+          sortChipW_[sortChipCount_] = chipWidth(c, label);
+          sortChipSort_[sortChipCount_++] = s;
+        }
         x += chipWidth(c, label) + 6;
       }
       break;
@@ -992,6 +1049,19 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
       }
       break;
     }
+    case R_PREF: {
+      c.text(Font::BodyBold, M + 6, y + (h - body) / 2, r.text);
+      const bool on = r.tier == 0 ? prefs_.covers : false;
+      const int offW = chipWidth(c, "Off"), onW = chipWidth(c, "On");
+      const int cy = y + (h - small - 4) / 2;
+      drawChip(c, W - M - 4 - offW, cy, "Off", !on);
+      drawChip(c, W - M - 10 - offW - onW, cy, "On", on);
+      break;
+    }
+    case R_NOTE:
+      if (r.text[0]) c.text(Font::Small, M + 6, y + 6, fit(c, Font::Small, r.text, W - 2 * M - 12).c_str());
+      if (r.sub) c.text(Font::BodyBold, M + 6, y + 4 + small, fit(c, Font::BodyBold, r.sub, W - 2 * M - 12).c_str());
+      break;
     case R_AUTHOR: {
       drawScore(c, W - M - 4, y + 10, static_cast<uint16_t>(r.value));
       std::string t = fit(c, Font::BodyBold, r.text, W - 2 * M - 90);
@@ -1008,7 +1078,13 @@ void Ui::drawBookRow(Canvas& c, const Book& b, int y, int h, bool selected, bool
   (void)tierIdx;
   const int W = c.width();
   const int body = c.lineHeight(Font::Body);
-  const int x = M + 6;
+  int x = M + 6;
+  if (coversOn()) {
+    drawCover(c, b, x, y + 7);
+    x += covers_->coverWidth() + 12;
+    // centre the two text lines beside the cover
+    y += (h - (body + c.lineHeight(Font::Small) + 20)) / 2 - (v().screen == Screen::Home ? 4 : 0);
+  }
   int right = W - M - 4;
   // right side: rating, or reading progress
   if (b.score && !b.nonfiction()) {
@@ -1063,9 +1139,9 @@ void Ui::drawBookRow(Canvas& c, const Book& b, int y, int h, bool selected, bool
   c.text(Font::Small, x, y2, l2.c_str());
 
   if (b.status == 'r' && sc == Screen::Home) {
-    // progress bar under the row
-    const int bw = W - 2 * M - 12;
-    const int by = y + h - 11;
+    // progress bar under the text
+    const int bw = W - M - 6 - x;
+    const int by = y + 18 + body + c.lineHeight(Font::Small);
     c.roundRect(x, by, bw, 6, 3, 1);
     c.roundFill(x, by, std::max(6, bw * b.percent / 100), 6, 3, Shade::Black);
   }
@@ -1154,6 +1230,18 @@ void Ui::drawBookPage(Canvas& c) {
     y += c.lineHeight(Font::Small) + 22;
   }
 
+  readX_ = -1;
+  if (touch_ && b.onCard()) {
+    // a button to tap, at the bottom
+    const int bh = c.lineHeight(Font::BodyBold) + 18;
+    readW_ = W - 2 * M;
+    readH_ = bh;
+    readX_ = M;
+    readY_ = c.height() - c.bottomReserved() - bh - 10;
+    c.roundFill(readX_, readY_, readW_, readH_, 10, Shade::Black);
+    const int tw = c.textWidth(Font::BodyBold, "Read");
+    c.text(Font::BodyBold, readX_ + (readW_ - tw) / 2, readY_ + 9, "Read", false);
+  }
   if (b.nonfiction()) {
     c.text(Font::Small, x, y, "Nonfiction isn't rated.");
     return;
@@ -1378,6 +1466,73 @@ void Ui::drawStats(Canvas& c) {
   }
 }
 
+// ---------------------------------------------------------------- covers
+
+void Ui::drawCover(Canvas& c, const Book& b, int x, int y) {
+  const int cw = covers_->coverWidth(), ch = covers_->coverHeight();
+  coverBuf_.resize(static_cast<size_t>((cw + 7) / 8) * ch);
+  if (b.cover >= 0 && covers_->read(b.cover, coverBuf_.data())) {
+    c.bits(x, y, cw, ch, coverBuf_.data());
+    c.rect(x, y, cw, ch, 1);
+    return;
+  }
+  // no cover: a plain card with the title's first letter
+  c.roundFill(x, y, cw, ch, 4, Shade::Light);
+  c.roundRect(x, y, cw, ch, 4, 1);
+  const char* t = b.title;
+  if (strncasecmp(t, "the ", 4) == 0) t += 4;
+  char l[2] = {static_cast<char>(std::toupper(static_cast<unsigned char>(t[0]))), 0};
+  if (static_cast<unsigned char>(l[0]) >= 0x80) l[0] = '?';
+  const int tw = c.textWidth(Font::TitleBold, l);
+  c.fill(x + (cw - tw) / 2 - 4, y + (ch - c.lineHeight(Font::TitleBold)) / 2 - 2, tw + 8,
+         c.lineHeight(Font::TitleBold) + 4, Shade::White);
+  c.text(Font::TitleBold, x + (cw - tw) / 2, y + (ch - c.lineHeight(Font::TitleBold)) / 2, l);
+}
+
+// ---------------------------------------------------------------- touch
+
+Action Ui::tap(int x, int y) {
+  actionPath_ = "";
+  if (backX_ >= 0 && x < backX_ + backW_ && y < backY_ + backH_) return key(Key::Back);
+  View& w = v();
+  if (w.screen == Screen::Book) {
+    if (readX_ >= 0 && x >= readX_ && x < readX_ + readW_ && y >= readY_ && y < readY_ + readH_) return key(Key::Confirm);
+    if (x < canvasW_ / 3) return key(Key::Prev);
+    if (x > canvasW_ * 2 / 3) return key(Key::Next);
+    return Action::None;
+  }
+  if (w.screen == Screen::Stats) return key(y < canvasH_ / 2 ? Key::Prev : Key::Next);
+  for (const Hit& hit : hits_) {
+    if (y < hit.y || y >= hit.y + hit.h) continue;
+    const Row& r = rows_[hit.row];
+    if (r.kind == R_SORT) {
+      for (int i = 0; i < sortChipCount_; i++)
+        if (x >= sortChipX_[i] - 3 && x < sortChipX_[i] + sortChipW_[i] + 3) {
+          w.sort = static_cast<Sort>(sortChipSort_[i]);
+          w.sel = 0;
+          w.top = 0;
+          bigChange_ = true;
+          rebuild();
+        }
+      return Action::None;
+    }
+    if (r.kind == R_TOGGLE && r.value == 0) {
+      // Books / Authors chips: the right half is Authors
+      const bool authors = x > canvasW_ / 3;
+      if (authors != tierAuthors_) {
+        tierAuthors_ = authors;
+        bigChange_ = true;
+        rebuild();
+      }
+      return Action::None;
+    }
+    if (!selectable(hit.row)) return Action::None;
+    w.sel = hit.row;
+    return activate();
+  }
+  return Action::None;
+}
+
 // ---------------------------------------------------------------- render
 
 void Ui::render(Canvas& c) {
@@ -1413,6 +1568,7 @@ void Ui::render(Canvas& c) {
     case Screen::Tiers: drawRows(c, drawHeader(c, "Tier list", tierAuthors_ ? "authors" : "fiction only")); break;
     case Screen::TierSeries: drawRows(c, drawHeader(c, "Pick a series", "")); break;
     case Screen::Book: drawBookPage(c); break;
+    case Screen::Settings: drawRows(c, drawHeader(c, "Inkshelf settings", "")); break;
     case Screen::Stats: drawStats(c); break;
   }
 }

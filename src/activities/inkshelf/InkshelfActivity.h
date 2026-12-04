@@ -24,6 +24,7 @@ class InkshelfActivity final : public Activity {
 
  private:
   void handle(ink::Key key);
+  void act(ink::Action a);
 
   std::unique_ptr<ink::Ui> ui;
   ButtonNavigator buttonNavigator;

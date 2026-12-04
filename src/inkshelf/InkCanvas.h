@@ -4,9 +4,11 @@
 // GfxRenderer (InkshelfActivity.cpp); the PC preview tool implements it with
 // FreeType so the same screen code can be checked before flashing.
 
+#include <cstdint>
+
 namespace ink {
 
-enum class Font { Small, Body, BodyBold, Title, TitleBold };
+enum class Font { Small, Body, BodyBold, Title, TitleBold, Display };
 enum class Shade { White, Light, Dark, Black };
 
 class Canvas {
@@ -26,6 +28,8 @@ class Canvas {
   virtual void roundRect(int x, int y, int w, int h, int radius, int lineWidth = 1) = 0;
   virtual void line(int x1, int y1, int x2, int y2, int lineWidth = 1, bool black = true) = 0;
   virtual void polygon(const int* xs, const int* ys, int n, bool black = true) = 0;
+  // 1-bit image, rows of (w + 7) / 8 bytes, most significant bit first, 1 = black.
+  virtual void bits(int x, int y, int w, int h, const uint8_t* data) = 0;
 };
 
 }  // namespace ink

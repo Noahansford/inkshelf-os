@@ -12,6 +12,9 @@
 namespace ink {
 
 constexpr const char* LIBRARY_PATH = "/.inkshelf-library.txt";
+// Cover thumbnails Inkshelf writes next to it (see osexport.go): a header, then
+// one 1-bit image per slot.
+constexpr const char* COVERS_PATH = "/.inkshelf-covers.bin";
 constexpr size_t LIBRARY_MAX_BYTES = 192 * 1024;
 
 enum BookFlag : uint8_t { FLAG_NONFICTION = 1, FLAG_NOT_OWNED = 2, FLAG_PAPER = 4 };
@@ -32,6 +35,7 @@ struct Book {
   uint8_t percent;
   char status;             // r reading, f finished, d dnf, w want, u unread
   uint8_t flags;
+  int16_t cover;           // slot in the covers file, -1 = none
 
   bool onCard() const { return path && path[0]; }
   bool nonfiction() const { return flags & FLAG_NONFICTION; }
@@ -67,6 +71,8 @@ class Library {
   const std::vector<const char*>& shelves() const { return shelves_; }
   const char* written() const { return written_; }
   const char* readerName() const { return reader_; }
+  // Matches the stamp in the covers file header when both came from the same sync.
+  const char* coversStamp() const { return covers_; }
   // A stats number from Inkshelf (0 when missing).
   long stat(const char* key) const;
   // Tier index for a score ×100 (tiers are best first).
@@ -81,11 +87,27 @@ class Library {
   std::vector<const char*> shelves_;
   const char* written_ = "";
   const char* reader_ = "";
+  const char* covers_ = "";
   std::string error_;
 };
 
 // Case-insensitive compare that skips a leading "The "/"A "/"An " (for sorting titles and series).
 int compareTitles(const char* a, const char* b);
+
+// Reads cover thumbnails (the firmware from the SD card, the preview tool from a file).
+class CoverSource {
+ public:
+  virtual ~CoverSource() = default;
+  // Size of each thumbnail; 0 when there are no covers.
+  virtual int coverWidth() const = 0;
+  virtual int coverHeight() const = 0;
+  // Fills out with slot's 1-bit image (coverHeight rows of (coverWidth+7)/8 bytes).
+  virtual bool read(int slot, uint8_t* out) = 0;
+};
+
+// The covers file header: "INKC", version 1, width, height (u16 LE), count (u32 LE),
+// a 16-character stamp, then the images.
+constexpr size_t COVERS_HEADER = 4 + 1 + 2 + 2 + 4 + 16;
 int compareNoCase(const char* a, const char* b);
 
 }  // namespace ink

@@ -28,7 +28,21 @@ struct Hints {
 
 class Ui {
  public:
-  explicit Ui(const Library& lib);
+  explicit Ui(const Library& lib, CoverSource* covers = nullptr);
+
+  // Your Inkshelf OS settings (kept on the card by the firmware).
+  struct Prefs {
+    bool covers = true;  // book covers in lists
+  };
+  void setPrefs(const Prefs& p) { prefs_ = p; }
+  const Prefs& prefs() const { return prefs_; }
+  // True once after a setting changed (time to save it).
+  bool takePrefsChanged();
+
+  // Touch screens (Picco): a back arrow in the header, a Read button on a book's page.
+  void setTouch(bool on) { touch_ = on; }
+  // A tap at (x, y), in the coordinates the last render used.
+  Action tap(int x, int y);
 
   void render(Canvas& c);
   // Handles a button; returns what the firmware should do (open a book...).
@@ -50,7 +64,7 @@ class Ui {
   // For the preview tool: go straight to a screen.
   void openForPreview(int what, int arg = 0);
 
-  enum class Screen : uint8_t { Home, List, LookKinds, LookNames, Book, Tiers, TierSeries, Stats };
+  enum class Screen : uint8_t { Home, List, LookKinds, LookNames, Book, Tiers, TierSeries, Stats, Settings };
   enum class Filter : uint8_t {
     All, Reading, Want, Read, Dnf, Unread, OnCard, NotOnCard, Nonfiction, Shelf, Series, Author, Genre
   };
@@ -85,9 +99,10 @@ class Ui {
     const char* sub;      // second line or count text
     int value;            // menu: target, names: count, author tier: avg ×100
   };
-  enum RowKind : uint8_t { R_BOOK, R_HEAD, R_MENU, R_SORT, R_NAME, R_TIERHEAD, R_TOGGLE, R_AUTHOR, R_SECTION };
+  enum RowKind : uint8_t { R_BOOK, R_HEAD, R_MENU, R_SORT, R_NAME, R_TIERHEAD, R_TOGGLE, R_AUTHOR, R_SECTION, R_PREF, R_NOTE };
   enum Menu : int {
-    M_ALL, M_WANT, M_READ, M_READING, M_SHELVES, M_LOOKUP, M_TIERS, M_STATS, M_FILES, M_TRANSFER, M_SETTINGS
+    M_ALL, M_WANT, M_READ, M_READING, M_SHELVES, M_LOOKUP, M_TIERS, M_STATS, M_FILES, M_TRANSFER, M_SETTINGS,
+    M_INKSETTINGS
   };
 
   View& v() { return stack_.back(); }
@@ -101,6 +116,9 @@ class Ui {
   void buildLookNames();
   void buildTiers();
   void buildTierSeries();
+  void buildSettings();
+  bool coversOn() const;
+  void drawCover(Canvas& c, const Book& b, int x, int y);
   bool passes(const Book& b) const;
   const char* listTitle() const;
   bool selectable(int i) const;
@@ -138,6 +156,20 @@ class Ui {
   bool tierAuthors_ = false;
   const char* tierSeries_ = nullptr;
   mutable Canvas* measure_ = nullptr;
+  CoverSource* covers_ = nullptr;
+  std::vector<uint8_t> coverBuf_;
+  Prefs prefs_;
+  bool prefsChanged_ = false;
+  bool touch_ = false;
+  // where things were drawn, for taps
+  struct Hit {
+    int row, y, h;
+  };
+  std::vector<Hit> hits_;
+  int backX_ = -1, backY_ = 0, backW_ = 0, backH_ = 0;  // header back arrow
+  int readX_ = -1, readY_ = 0, readW_ = 0, readH_ = 0;  // book page Read button
+  int sortChipX_[8] = {}, sortChipW_[8] = {}, sortChipSort_[8] = {};
+  int sortChipCount_ = 0;
 };
 
 }  // namespace ink

@@ -27,6 +27,8 @@ jobs:
             asset: inkshelf-os-x4.bin
           - env: x4c       # X4 Classic (X4 V2): ESP32-S3
             asset: inkshelf-os-x4-classic.bin
+          - env: picco     # Onyx Picco: ESP32-S3, touch
+            asset: inkshelf-os-picco.bin
     steps:
       - uses: actions/checkout@v6
         with:
@@ -92,7 +94,7 @@ jobs:
           set -euo pipefail
           ls -la
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest inkshelf-os-x4.bin inkshelf-os-x4-classic.bin \
+          gh release create latest inkshelf-os-x4.bin inkshelf-os-x4-classic.bin inkshelf-os-picco.bin \
             --title "Inkshelf OS $(date -u +%Y-%m-%d)" \
-            --notes "Built from ${GITHUB_SHA::7}. inkshelf-os-x4-classic.bin is for the X4 Classic (X4 V2, pogo pins). inkshelf-os-x4.bin is for the original USB-C X4 and the X3. Copy the file to the SD card, then on the reader: Settings, System, SD Card Firmware Update." \
+            --notes "Built from ${GITHUB_SHA::7}. inkshelf-os-x4-classic.bin is for the X4 Classic (X4 V2, pogo pins). inkshelf-os-x4.bin is for the original USB-C X4 and the X3. inkshelf-os-picco.bin is for the Picco (flash it over USB). Copy the file to the SD card, then on the reader: Settings, System, SD Card Firmware Update." \
             --target "$GITHUB_SHA"

@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../../src/inkshelf/InkshelfBrand.h"
 #include "../../src/inkshelf/InkshelfUi.h"
 
 using namespace ink;
@@ -29,7 +30,7 @@ class PngCanvas : public Canvas {
  public:
   static constexpr int W = 480, H = 800;
   std::vector<uint8_t> px = std::vector<uint8_t>(W * H, 255);
-  Face fonts[5];
+  Face fonts[6];
   int width() const override { return W; }
   int height() const override { return H; }
   int bottomReserved() const override { return 40; }
@@ -133,6 +134,12 @@ class PngCanvas : public Canvas {
         for (int x = static_cast<int>(std::ceil(xs2[k])); x <= static_cast<int>(xs2[k + 1]); x++) dot(x, y, black ? 0 : 255);
     }
   }
+  void bits(int x, int y, int w, int h, const uint8_t* data) override {
+    const int stride = (w + 7) / 8;
+    for (int j = 0; j < h; j++)
+      for (int i = 0; i < w; i++)
+        dot(x + i, y + j, (data[j * stride + i / 8] & (0x80 >> (i % 8))) ? 0 : 255);
+  }
   // CrossPoint's button hint bar: four labelled boxes along the bottom
   void hints(const Hints& h) {
     const char* l[4] = {h.back, h.confirm, h.prev, h.next};
@@ -163,6 +170,34 @@ static Face load(const char* path, int pt) {
   return fc;
 }
 
+class FileCovers : public CoverSource {
+ public:
+  std::string data;
+  int w = 0, h = 0;
+  size_t count = 0;
+  bool open(const std::string& path, const char* stamp) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    data = ss.str();
+    if (data.size() < COVERS_HEADER || data.compare(0, 4, "INKC") != 0) return false;
+    w = static_cast<uint8_t>(data[5]) | (static_cast<uint8_t>(data[6]) << 8);
+    h = static_cast<uint8_t>(data[7]) | (static_cast<uint8_t>(data[8]) << 8);
+    count = static_cast<uint8_t>(data[9]) | (static_cast<uint8_t>(data[10]) << 8);
+    if (data.compare(13, 16, stamp) != 0) w = h = 0;
+    return w > 0;
+  }
+  int coverWidth() const override { return w; }
+  int coverHeight() const override { return h; }
+  bool read(int slot, uint8_t* out) override {
+    const size_t n = static_cast<size_t>((w + 7) / 8) * h;
+    const size_t off = COVERS_HEADER + slot * n;
+    if (slot < 0 || static_cast<size_t>(slot) >= count || off + n > data.size()) return false;
+    std::memcpy(out, data.data() + off, n);
+    return true;
+  }
+};
+
 int main(int argc, char** argv) {
   if (argc < 5) return 1;
   std::ifstream in(argv[1], std::ios::binary);
@@ -175,6 +210,10 @@ int main(int argc, char** argv) {
   }
   FT_Init_FreeType(&ft);
   const std::string out = argv[4];
+  static FileCovers covers;
+  const bool haveCovers = argc > 6 && covers.open(argv[6], lib.coversStamp());
+  const char* displayFont = argc > 5 ? argv[5] : argv[3];
+  bool coversWanted = false;
   auto shot = [&](const char* name, auto setup) {
     PngCanvas c;
     c.fonts[0] = load(argv[2], 8);   // SMALL_FONT_ID: ubuntu_8 (SemiBold)
@@ -182,7 +221,11 @@ int main(int argc, char** argv) {
     c.fonts[2] = load(argv[3], 10);  // UI_10 bold (ExtraBold)
     c.fonts[3] = load(argv[2], 12);  // UI_12
     c.fonts[4] = load(argv[3], 12);
-    Ui ui(lib);
+    c.fonts[5] = load(displayFont, 18);  // NOTOSANS_18 bold
+    Ui ui(lib, haveCovers ? &covers : nullptr);
+    Ui::Prefs p;
+    p.covers = coversWanted;
+    ui.setPrefs(p);
     setup(ui, c);
     c.px.assign(c.px.size(), 255);
     ui.render(c);
@@ -195,6 +238,22 @@ int main(int argc, char** argv) {
       ui.key(k);
     }
   };
+  {
+    PngCanvas c;
+    c.fonts[0] = load(argv[2], 8);
+    c.fonts[2] = load(argv[3], 10);
+    c.fonts[1] = load(argv[2], 10);
+    c.fonts[5] = load(displayFont, 18);
+    drawLockScreen(c, "");
+    c.save(out + "/00-lock.pgm");
+  }
+  coversWanted = true;
+  shot("20-home-covers", [](Ui&, Canvas&) {});
+  shot("21-all-covers", [](Ui& ui, Canvas&) { ui.openForPreview(1, 0); });
+  shot("22-read-covers", [](Ui& ui, Canvas&) { ui.openForPreview(8, 3); });
+  shot("23-tiers-covers", [](Ui& ui, Canvas&) { ui.openForPreview(4, 0); });
+  shot("24-settings", [](Ui& ui, Canvas&) { ui.openForPreview(10, 0); });
+  coversWanted = false;
   shot("01-home", [](Ui&, Canvas&) {});
   shot("02-all-series", [](Ui& ui, Canvas&) { ui.openForPreview(1, 0); });
   shot("03-all-author", [&](Ui& ui, Canvas& c) { ui.openForPreview(1, 1); keys(ui, c, {Key::Next, Key::Next, Key::Next}); });

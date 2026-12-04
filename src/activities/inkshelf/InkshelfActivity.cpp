@@ -5,12 +5,16 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <cstring>
 #include <string>
 
+#include "RendererCanvas.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
 namespace {
+
+constexpr const char* PREFS_PATH = "/.inkshelf-os.txt";
 
 // The library and where you were stay loaded between visits (reading a book,
 // opening settings), so coming back is instant and lands on the same screen.
@@ -19,8 +23,8 @@ bool gLoaded = false;
 size_t gLoadedSize = 0;
 ink::Ui::Saved gSaved;
 
-size_t librarySize() {
-  HalFile f = Storage.open(ink::LIBRARY_PATH);
+size_t fileSize(const char* path) {
+  HalFile f = Storage.open(path);
   if (!f) return 0;
   const size_t n = f.fileSize();
   f.close();
@@ -28,7 +32,7 @@ size_t librarySize() {
 }
 
 bool loadLibrary() {
-  const size_t size = librarySize();
+  const size_t size = fileSize(ink::LIBRARY_PATH);
   if (size == 0) return false;
   if (gLoaded && size == gLoadedSize) return true;
   std::string text;
@@ -43,60 +47,70 @@ bool loadLibrary() {
   return gLoaded;
 }
 
-// ink::Canvas on top of the firmware's renderer and UI fonts.
-class RendererCanvas final : public ink::Canvas {
+ink::Ui::Prefs loadPrefs() {
+  ink::Ui::Prefs p;
+  std::string text;
+  if (Storage.readFileToString("INK", PREFS_PATH, 1024, text)) {
+    if (text.find("covers=0") != std::string::npos) p.covers = false;
+  }
+  return p;
+}
+
+void savePrefs(const ink::Ui::Prefs& p) {
+  HalFile f = Storage.open(PREFS_PATH, O_WRITE | O_CREAT | O_TRUNC);
+  if (!f) {
+    LOG_ERR("INK", "can't save %s", PREFS_PATH);
+    return;
+  }
+  const char* line = p.covers ? "covers=1\n" : "covers=0\n";
+  f.write(line, std::strlen(line));
+  f.close();
+}
+
+// Cover thumbnails Inkshelf put on the card (one file, read a slot at a time).
+class SdCovers final : public ink::CoverSource {
  public:
-  explicit RendererCanvas(GfxRenderer& r) : r(r) {}
-  int width() const override { return r.getScreenWidth(); }
-  int height() const override { return r.getScreenHeight(); }
-  int bottomReserved() const override { return UITheme::getInstance().getMetrics().buttonHintsHeight; }
-  int textWidth(ink::Font f, const char* t) const override { return r.getTextWidth(id(f), t, style(f)); }
-  int lineHeight(ink::Font f) const override { return r.getLineHeight(id(f)); }
-  void text(ink::Font f, int x, int y, const char* t, bool black) override { r.drawText(id(f), x, y, t, black, style(f)); }
-  void fill(int x, int y, int w, int h, ink::Shade s) override {
-    if (w <= 0 || h <= 0) return;
-    switch (s) {
-      case ink::Shade::White: r.fillRect(x, y, w, h, false); break;
-      case ink::Shade::Black: r.fillRect(x, y, w, h, true); break;
-      case ink::Shade::Light: r.fillRectDither(x, y, w, h, Color::LightGray); break;
-      case ink::Shade::Dark: r.fillRectDither(x, y, w, h, Color::DarkGray); break;
-    }
+  void open(const char* stamp) {
+    w = h = 0;
+    count = 0;
+    HalFile f = Storage.open(ink::COVERS_PATH);
+    if (!f) return;
+    uint8_t head[ink::COVERS_HEADER];
+    const bool ok = f.read(head, sizeof head) == static_cast<int>(sizeof head);
+    f.close();
+    if (!ok || std::memcmp(head, "INKC", 4) != 0 || head[4] != 1) return;
+    // only covers made in the same sync as the library match its slots
+    if (!stamp || std::strlen(stamp) != 16 || std::memcmp(head + 13, stamp, 16) != 0) return;
+    w = head[5] | (head[6] << 8);
+    h = head[7] | (head[8] << 8);
+    count = head[9] | (head[10] << 8) | (head[11] << 16) | (static_cast<uint32_t>(head[12]) << 24);
+    if (w <= 0 || h <= 0 || w > 200 || h > 300) w = h = 0;
   }
-  void rect(int x, int y, int w, int h, int lw) override { r.drawRect(x, y, w, h, lw, true); }
-  void roundFill(int x, int y, int w, int h, int radius, ink::Shade s) override {
-    if (w <= 0 || h <= 0) return;
-    const Color c = s == ink::Shade::Black ? Color::Black
-                    : s == ink::Shade::Dark ? Color::DarkGray
-                    : s == ink::Shade::Light ? Color::LightGray
-                                             : Color::White;
-    r.fillRoundedRect(x, y, w, h, radius, c);
+  int coverWidth() const override { return w; }
+  int coverHeight() const override { return h; }
+  bool read(int slot, uint8_t* out) override {
+    if (w == 0 || slot < 0 || static_cast<uint32_t>(slot) >= count) return false;
+    const size_t n = static_cast<size_t>((w + 7) / 8) * h;
+    HalFile f = Storage.open(ink::COVERS_PATH);
+    if (!f) return false;
+    const bool ok =
+        f.seekSet(ink::COVERS_HEADER + static_cast<size_t>(slot) * n) && f.read(out, n) == static_cast<int>(n);
+    f.close();
+    return ok;
   }
-  void roundRect(int x, int y, int w, int h, int radius, int lw) override {
-    r.drawRoundedRect(x, y, w, h, lw, radius, true);
-  }
-  void line(int x1, int y1, int x2, int y2, int lw, bool black) override { r.drawLine(x1, y1, x2, y2, lw, black); }
-  void polygon(const int* xs, const int* ys, int n, bool black) override { r.fillPolygon(xs, ys, n, black); }
 
  private:
-  static int id(ink::Font f) {
-    switch (f) {
-      case ink::Font::Small: return SMALL_FONT_ID;
-      case ink::Font::Body:
-      case ink::Font::BodyBold: return UI_10_FONT_ID;
-      default: return UI_12_FONT_ID;
-    }
-  }
-  static EpdFontFamily::Style style(ink::Font f) {
-    return (f == ink::Font::BodyBold || f == ink::Font::TitleBold) ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  }
-  GfxRenderer& r;
+  int w = 0, h = 0;
+  uint32_t count = 0;
 };
+
+SdCovers gCovers;
 
 constexpr unsigned long HOLD_FOR_HOME_MS = 700;
 
 }  // namespace
 
-bool InkshelfActivity::available() { return librarySize() > 0; }
+bool InkshelfActivity::available() { return fileSize(ink::LIBRARY_PATH) > 0; }
 
 InkshelfActivity::InkshelfActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, HomeMenuItem from)
     : Activity("Home", renderer, mappedInput), from(from) {}
@@ -104,8 +118,11 @@ InkshelfActivity::InkshelfActivity(GfxRenderer& renderer, MappedInputManager& ma
 void InkshelfActivity::onEnter() {
   Activity::onEnter();
   if (loadLibrary()) {
-    ui = makeUniqueNoThrow<ink::Ui>(gLibrary);
+    gCovers.open(gLibrary.coversStamp());
+    ui = makeUniqueNoThrow<ink::Ui>(gLibrary, &gCovers);
     if (ui) {
+      ui->setPrefs(loadPrefs());
+      ui->setTouch(mappedInput.hasTouch());
       if (from == HomeMenuItem::FILE_BROWSER) ui->startAt(ink::Ui::Start::Files);
       else if (from == HomeMenuItem::FILE_TRANSFER) ui->startAt(ink::Ui::Start::Transfer);
       else if (from == HomeMenuItem::SETTINGS_MENU) ui->startAt(ink::Ui::Start::Settings);
@@ -124,9 +141,11 @@ void InkshelfActivity::onExit() {
   Activity::onExit();
 }
 
-void InkshelfActivity::handle(ink::Key key) {
+void InkshelfActivity::handle(ink::Key key) { act(ui ? ui->key(key) : ink::Action::None); }
+
+void InkshelfActivity::act(ink::Action a) {
   if (!ui) return;
-  const ink::Action a = ui->key(key);
+  if (ui->takePrefsChanged()) savePrefs(ui->prefs());
   switch (a) {
     case ink::Action::OpenBook: {
       ui->save(gSaved);
@@ -146,19 +165,45 @@ void InkshelfActivity::handle(ink::Key key) {
       ui->save(gSaved);
       activityManager.goToSettings();
       return;
-    case ink::Action::None: break;
+    case ink::Action::None:
+      break;
   }
   requestUpdate();
 }
 
 void InkshelfActivity::loop() {
   if (!ui) {
-    // No library (or out of memory): CrossPoint's own home still works.
+    // No library (or out of memory): CrossPoint's own screens still work.
+    int tx = 0, ty = 0;
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
-        mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+        mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(tx, ty)) {
       activityManager.goToFileBrowser();
     }
     return;
+  }
+  if (mappedInput.hasTouch()) {
+    int tx = 0, ty = 0;
+    if (mappedInput.wasBackGesture()) {
+      handle(ink::Key::Back);
+      return;
+    }
+    if (mappedInput.wasScreenTapped(tx, ty)) {
+      act(ui->tap(tx, ty));
+      return;
+    }
+    switch (mappedInput.wasSwipe()) {
+      case MappedInputManager::SwipeDir::Up:
+        handle(ink::Key::PageNext);
+        return;
+      case MappedInputManager::SwipeDir::Down:
+        handle(ink::Key::PagePrev);
+        return;
+      case MappedInputManager::SwipeDir::Right:
+        handle(ink::Key::Back);
+        return;
+      default:
+        break;
+    }
   }
   buttonNavigator.onNext([this] { handle(ink::Key::Next); });
   buttonNavigator.onPrevious([this] { handle(ink::Key::Prev); });

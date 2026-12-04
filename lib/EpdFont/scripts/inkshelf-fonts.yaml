@@ -1,0 +1,188 @@
+# SD Card Font Families for CrossPoint Reader
+# Font licenses and copyright notices: licenses/fonts.txt.
+#
+# This file is the single source of truth for which fonts are generated,
+# how they're sourced, and how they're presented in the download manifest.
+#
+# Adding a new font family = adding a block here. No code changes needed.
+#
+# Fields:
+#   name:        Output family name (used in filenames and on-device UI)
+#   description: Human-readable description (shown in download UI and manifest)
+#   scripts:     Browser groups this family appears under (declared in scriptGroups)
+#   intervals:   Comma-separated Unicode interval presets for fontconvert_sdcard.py
+#   sizes:       Point sizes to generate (8, 10, and 12 also enable UI use)
+#   force_autohint: (optional) Force FreeType auto-hinter instead of native hinting
+#   styles:      Map of style name -> font source
+#                  path: relative to lib/EpdFont (for committed fonts)
+#                  url:  download URL (for fonts not in the repo)
+#   fallback:    (optional) Map of style name -> font source, same format as
+#                styles. Fills code points the style's font lacks. Default:
+#                built-in Noto Sans, which has no CJK. A CJK font with gaps in
+#                the kanji block needs a fuller fallback: every gap starts a new
+#                interval, and the device loads at most 4096 per style.
+#                The output includes the fallback's glyphs, so its license
+#                notice must also be in licenses/fonts.txt.
+#
+# Variable fonts:
+#   Some fonts (Bitter, Inter, Alegreya) are distributed as variable fonts.
+#   freetype-py can't set variable font axis values, so the build script
+#   uses fonttools.instancer to extract static instances automatically.
+#
+#   To use a variable font, add a 'variable' key to the style spec with
+#   axis values to pin:
+#
+#     styles:
+#       regular: {url: "https://...Font[wght].ttf", variable: {wght: 400}}
+#       bold:    {url: "https://...Font[wght].ttf", variable: {wght: 700}}
+#
+#   Extracted static fonts are cached in instanced_fonts/ (gitignored).
+#   Requires fonttools: pip install -r requirements.txt
+
+scriptGroups:
+  - {tag: latin, label: Latin}
+  - {tag: cyrillic, label: Cyrillic}
+  - {tag: greek, label: Greek}
+  - {tag: hebrew, label: Hebrew}
+  - {tag: arabic, label: Arabic}
+  - {tag: devanagari, label: Devanagari}
+  - {tag: bengali, label: Bengali}
+  - {tag: gurmukhi, label: Gurmukhi}
+  - {tag: gujarati, label: Gujarati}
+  - {tag: oriya, label: Odia}
+  - {tag: tamil, label: Tamil}
+  - {tag: telugu, label: Telugu}
+  - {tag: kannada, label: Kannada}
+  - {tag: malayalam, label: Malayalam}
+  - {tag: sinhala, label: Sinhala}
+  - {tag: georgian, label: Georgian}
+  - {tag: armenian, label: Armenian}
+  - {tag: ethiopic, label: Ethiopic}
+  - {tag: japanese, label: Japanese}
+  - {tag: hangul, label: Korean}
+  - {tag: chinese, label: Chinese}
+  - {tag: cherokee, label: Cherokee}
+  - {tag: tifinagh, label: Tifinagh}
+
+families:
+  - name: EBGaramond
+    description: "Classic Garamond book face (Latin, Greek, Cyrillic)"
+    scripts: [latin, cyrillic, greek]
+    intervals: latin-ext,greek,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ebgaramond/EBGaramond%5Bwght%5D.ttf", variable: {wght: 500}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ebgaramond/EBGaramond%5Bwght%5D.ttf", variable: {wght: 700}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf", variable: {wght: 500}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
+
+  - name: CrimsonPro
+    description: "Old-style book serif, warm and readable (Latin)"
+    scripts: [latin]
+    intervals: latin-ext,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/crimsonpro/CrimsonPro%5Bwght%5D.ttf", variable: {wght: 400}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/crimsonpro/CrimsonPro%5Bwght%5D.ttf", variable: {wght: 700}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/crimsonpro/CrimsonPro-Italic%5Bwght%5D.ttf", variable: {wght: 400}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/crimsonpro/CrimsonPro-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
+
+  - name: Spectral
+    description: "Elegant serif made for screens (Latin, Cyrillic)"
+    scripts: [latin, cyrillic]
+    intervals: latin-ext,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/spectral/Spectral-Regular.ttf"}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/spectral/Spectral-Bold.ttf"}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/spectral/Spectral-Italic.ttf"}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/spectral/Spectral-BoldItalic.ttf"}
+
+  - name: Newsreader
+    description: "Serif for long reading, from Production Type (Latin)"
+    scripts: [latin]
+    intervals: latin-ext,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader%5Bopsz,wght%5D.ttf", variable: {wght: 400, opsz: 16}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader%5Bopsz,wght%5D.ttf", variable: {wght: 700, opsz: 16}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader-Italic%5Bopsz,wght%5D.ttf", variable: {wght: 400, opsz: 16}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader-Italic%5Bopsz,wght%5D.ttf", variable: {wght: 700, opsz: 16}}
+
+  - name: PTSerif
+    description: "Sturdy transitional serif (Latin, Cyrillic)"
+    scripts: [latin, cyrillic]
+    intervals: latin-ext,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-Regular.ttf"}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-Bold.ttf"}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-Italic.ttf"}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/PT_Serif-Web-BoldItalic.ttf"}
+
+  - name: CharisSIL
+    description: "Bitstream Charter style serif, very clear on e-ink (Latin, Greek, Cyrillic)"
+    scripts: [latin, cyrillic, greek]
+    intervals: latin-ext,greek,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/charissil/CharisSIL-Regular.ttf"}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/charissil/CharisSIL-Bold.ttf"}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/charissil/CharisSIL-Italic.ttf"}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/charissil/CharisSIL-BoldItalic.ttf"}
+
+  - name: LibreCaslon
+    description: "Caslon book face for classic novels (Latin)"
+    scripts: [latin]
+    intervals: latin-ext,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/librecaslontext/LibreCaslonText%5Bwght%5D.ttf", variable: {wght: 400}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/librecaslontext/LibreCaslonText%5Bwght%5D.ttf", variable: {wght: 700}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/librecaslontext/LibreCaslonText-Italic%5Bwght%5D.ttf", variable: {wght: 400}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/librecaslontext/LibreCaslonText-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
+
+  - name: Lexend
+    description: "Sans-serif designed to make reading easier (Latin)"
+    scripts: [latin]
+    intervals: latin-ext,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/Lexend%5Bwght%5D.ttf", variable: {wght: 400}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/Lexend%5Bwght%5D.ttf", variable: {wght: 700}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/Lexend%5Bwght%5D.ttf", variable: {wght: 400}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/Lexend%5Bwght%5D.ttf", variable: {wght: 700}}
+
+  - name: OpenSans
+    description: "Friendly, very readable sans-serif (Latin, Greek, Cyrillic)"
+    scripts: [latin, cyrillic, greek]
+    intervals: latin-ext,greek,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth,wght%5D.ttf", variable: {wght: 400, wdth: 100}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth,wght%5D.ttf", variable: {wght: 700, wdth: 100}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans-Italic%5Bwdth,wght%5D.ttf", variable: {wght: 400, wdth: 100}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans-Italic%5Bwdth,wght%5D.ttf", variable: {wght: 700, wdth: 100}}
+
+  - name: Nunito
+    description: "Rounded sans-serif (Latin, Cyrillic)"
+    scripts: [latin, cyrillic]
+    intervals: latin-ext,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf", variable: {wght: 500}}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf", variable: {wght: 700}}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito-Italic%5Bwght%5D.ttf", variable: {wght: 500}}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
+
+  - name: Andika
+    description: "Sans-serif made for easy reading, clear letter shapes (Latin, Cyrillic)"
+    scripts: [latin, cyrillic]
+    intervals: latin-ext,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/andika/Andika-Regular.ttf"}
+      bold:       {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/andika/Andika-Bold.ttf"}
+      italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/andika/Andika-Italic.ttf"}
+      bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/andika/Andika-BoldItalic.ttf"}
+

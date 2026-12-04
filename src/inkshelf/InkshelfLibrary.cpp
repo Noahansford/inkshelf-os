@@ -91,6 +91,7 @@ bool Library::load(std::string&& text) {
       sawHeader = true;
       if (n > 2) written_ = f[2];
       if (n > 3) reader_ = f[3];
+      if (n > 4) covers_ = f[4];
     } else if (std::strcmp(kind, "T") == 0 && n >= 3) {
       tiers_.push_back({f[1], num16(f[2])});
     } else if (std::strcmp(kind, "S") == 0 && n >= 3) {
@@ -122,6 +123,7 @@ bool Library::load(std::string&& text) {
       }
       const long pct = std::strtol(f[19], nullptr, 10);
       b.percent = static_cast<uint8_t>(pct < 0 ? 0 : (pct > 100 ? 100 : pct));
+      b.cover = (n > 20 && f[20][0]) ? static_cast<int16_t>(std::strtol(f[20], nullptr, 10)) : -1;
       books_.push_back(b);
     }
   }
