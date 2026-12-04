@@ -19,6 +19,14 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: default   # X4 (original, USB-C) and X3: ESP32-C3
+            asset: inkshelf-os-x4.bin
+          - env: x4c       # X4 Classic (X4 V2): ESP32-S3
+            asset: inkshelf-os-x4-classic.bin
     steps:
       - uses: actions/checkout@v6
         with:
@@ -46,35 +54,45 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-ink-${{ runner.os }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
-          restore-keys: pio-ink-${{ runner.os }}-
+          key: pio-ink-${{ runner.os }}-${{ matrix.env }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-ink-${{ runner.os }}-${{ matrix.env }}-
 
       - name: Pin pioarduino core inside the platform penv
         run: |
           set -euo pipefail
-          pio pkg install -e default
+          pio pkg install -e ${{ matrix.env }}
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
 
-      - name: Build X4 firmware
+      - name: Build ${{ matrix.env }} firmware
         run: |
           set -euo pipefail
-          pio run -e default 2>&1 | tee pio.log
+          pio run -e ${{ matrix.env }} 2>&1 | tee pio.log
+          cp .pio/build/${{ matrix.env }}/firmware.bin ${{ matrix.asset }}
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v6
         with:
-          name: inkshelf-os-x4
-          path: .pio/build/default/firmware.bin
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
 
       - name: Publish as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cp .pio/build/default/firmware.bin inkshelf-os-x4.bin
+          ls -la
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest inkshelf-os-x4.bin \
-            --title "Inkshelf OS (X4) $(date -u +%Y-%m-%d)" \
-            --notes "Built from ${GITHUB_SHA::7}. Flash inkshelf-os-x4.bin at https://crosspointreader.com/#flash-tools with Custom .bin." \
+          gh release create latest inkshelf-os-x4.bin inkshelf-os-x4-classic.bin \
+            --title "Inkshelf OS $(date -u +%Y-%m-%d)" \
+            --notes "Built from ${GITHUB_SHA::7}. inkshelf-os-x4-classic.bin is for the X4 Classic (X4 V2, pogo pins). inkshelf-os-x4.bin is for the original USB-C X4 and the X3. Copy the file to the SD card, then on the reader: Settings, System, SD Card Firmware Update." \
             --target "$GITHUB_SHA"
