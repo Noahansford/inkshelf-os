@@ -24,6 +24,7 @@
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "inkshelf/InkshelfActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -391,6 +392,14 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
   // EEGO A4: after a gray reader page, a fast refresh leaves the page ghosting
   // in Home's dithered areas.
   if (BoardConfig::isEegoA4() && isReaderActivity()) cleanInitialRefresh = true;
+  // Inkshelf OS: the Inkshelf home when the card has a library from the PC app,
+  // otherwise CrossPoint's own home.
+  if (InkshelfActivity::available()) {
+    if (auto ink = makeUniqueNoThrow<InkshelfActivity>(renderer, mappedInput, initialMenuItem)) {
+      replaceActivity(std::move(ink));
+      return;
+    }
+  }
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, cleanInitialRefresh));
 }
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }

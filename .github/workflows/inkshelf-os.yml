@@ -1,0 +1,80 @@
+name: Inkshelf OS firmware
+
+# Builds the X4 firmware on every push to the inkshelf-os branch and publishes
+# it as the "latest" release, so firmware.bin can be downloaded and flashed
+# from https://crosspointreader.com/#flash-tools ("Custom .bin").
+
+on:
+  push:
+    branches: [inkshelf-os]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: inkshelf-os
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+
+      - name: Install PlatformIO Core
+        run: |
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-ink-${{ runner.os }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-ink-${{ runner.os }}-
+
+      - name: Pin pioarduino core inside the platform penv
+        run: |
+          set -euo pipefail
+          pio pkg install -e default
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+
+      - name: Build X4 firmware
+        run: |
+          set -euo pipefail
+          pio run -e default 2>&1 | tee pio.log
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: inkshelf-os-x4
+          path: .pio/build/default/firmware.bin
+          if-no-files-found: error
+
+      - name: Publish as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp .pio/build/default/firmware.bin inkshelf-os-x4.bin
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest inkshelf-os-x4.bin \
+            --title "Inkshelf OS (X4) $(date -u +%Y-%m-%d)" \
+            --notes "Built from ${GITHUB_SHA::7}. Flash inkshelf-os-x4.bin at https://crosspointreader.com/#flash-tools with Custom .bin." \
+            --target "$GITHUB_SHA"
