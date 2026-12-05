@@ -36,6 +36,7 @@ struct Book {
   char status;             // r reading, f finished, d dnf, w want, u unread
   uint8_t flags;
   int16_t cover;           // slot in the covers file, -1 = none
+  uint16_t tbr;            // place in your TBR (to be read) list, 1 = next; 0 = not on it
 
   bool onCard() const { return path && path[0]; }
   bool nonfiction() const { return flags & FLAG_NONFICTION; }

@@ -153,6 +153,7 @@ void Ui::openForPreview(int what, int arg) {
     case 7: nv.screen = Screen::LookNames; nv.look = static_cast<LookKind>(arg); break;
     case 8: nv.screen = Screen::List; nv.filter = Filter::Read; nv.sort = static_cast<Sort>(arg); break;
     case 10: nv.screen = Screen::Settings; break;
+    case 11: nv.screen = Screen::List; nv.filter = Filter::Tbr; break;
     case 9: {
       nv.screen = Screen::Tiers;
       for (const auto& b : lib_.books())
@@ -211,6 +212,9 @@ void Ui::buildHome() {
     owned_.emplace_back(buf);
     rows_.push_back({-1, R_MENU, 0, label, owned_.back().c_str(), target});
   };
+  int tbr = 0;
+  for (const Book& b : books) tbr += b.tbr && b.status != 'r' && b.status != 'f' && b.status != 'd';
+  menu("TBR", tbr, M_TBR);
   menu("All books", static_cast<int>(books.size()), M_ALL);
   menu("Want to read", want, M_WANT);
   menu("Read", read, M_READ);
@@ -242,6 +246,7 @@ bool Ui::passes(const Book& b) const {
     case Filter::Series: return w.name && std::strcmp(b.series, w.name) == 0;
     case Filter::Author: return w.name && std::strcmp(b.author, w.name) == 0;
     case Filter::Genre: return w.name && std::strcmp(b.genre, w.name) == 0;
+    case Filter::Tbr: return b.status == 'r' || (b.tbr && b.status != 'f' && b.status != 'd');
   }
   return false;
 }
@@ -258,11 +263,40 @@ const char* Ui::listTitle() const {
     case Filter::OnCard: return "On this reader";
     case Filter::NotOnCard: return "Only on the PC";
     case Filter::Nonfiction: return "Nonfiction";
+    case Filter::Tbr: return "TBR";
     default: return w.name ? w.name : "";
   }
 }
 
+// TBR: what you're reading now, then your to-be-read list in your order.
+// Just the books, no headings by date.
+void Ui::buildTbr() {
+  const auto& books = lib_.books();
+  std::vector<int16_t> now, next;
+  for (size_t i = 0; i < books.size(); i++) {
+    const Book& b = books[i];
+    if (b.status == 'r') now.push_back(static_cast<int16_t>(i));
+    else if (b.tbr && b.status != 'f' && b.status != 'd') next.push_back(static_cast<int16_t>(i));
+  }
+  std::stable_sort(now.begin(), now.end(), [&](int16_t a, int16_t b) {
+    if (books[a].tbr && books[b].tbr && books[a].tbr != books[b].tbr) return books[a].tbr < books[b].tbr;
+    return books[a].percent > books[b].percent;
+  });
+  std::stable_sort(next.begin(), next.end(), [&](int16_t a, int16_t b) { return books[a].tbr < books[b].tbr; });
+  if (!now.empty()) {
+    rows_.push_back({-1, R_SECTION, 0, "Reading now", nullptr, 0});
+    for (int16_t i : now) rows_.push_back({i, R_BOOK, -1, nullptr, nullptr, 0});
+  }
+  rows_.push_back({-1, R_SECTION, 0, "To be read", nullptr, 0});
+  for (int16_t i : next) rows_.push_back({i, R_BOOK, -1, nullptr, nullptr, 0});
+  if (next.empty()) rows_.push_back({-1, R_NOTE, 0, "Your TBR is empty.", "Add books to it in Inkshelf on your PC, then sync.", 0});
+}
+
 void Ui::buildList() {
+  if (v().filter == Filter::Tbr) {
+    buildTbr();
+    return;
+  }
   const auto& books = lib_.books();
   const Sort sort = v().sort;
   std::vector<int16_t> idx;
@@ -649,6 +683,7 @@ Action Ui::activate() {
     case R_MENU:
       switch (r.value) {
         case M_ALL: nv.screen = Screen::List; nv.filter = Filter::All; break;
+        case M_TBR: nv.screen = Screen::List; nv.filter = Filter::Tbr; break;
         case M_WANT: nv.screen = Screen::List; nv.filter = Filter::Want; break;
         case M_READ: nv.screen = Screen::List; nv.filter = Filter::Read; nv.sort = Sort::DateRead; break;
         case M_READING: nv.screen = Screen::List; nv.filter = Filter::Reading; break;
@@ -862,7 +897,9 @@ int Ui::rowHeight(const Row& r) const {
   const int body = c.lineHeight(Font::Body), small = c.lineHeight(Font::Small);
   switch (r.kind) {
     case R_BOOK: {
-      const int text = body + small + (v().screen == Screen::Home ? 28 : 20);
+      const bool bar = v().screen == Screen::Home || (v().screen == Screen::List && v().filter == Filter::Tbr &&
+                                                      lib_.books()[r.book].status == 'r');
+      const int text = body + small + (bar ? 28 : 20);
       return coversOn() ? std::max(text, covers_->coverHeight() + 14) : text;
     }
     case R_PREF: return body + 24;
@@ -939,7 +976,8 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
   switch (r.kind) {
     case R_BOOK: {
       const Book& b = lib_.books()[r.book];
-      const bool inSeriesList = v().screen == Screen::List && v().sort == Sort::Series && v().filter != Filter::Author;
+      const bool inSeriesList = v().screen == Screen::List && v().sort == Sort::Series &&
+                                v().filter != Filter::Author && v().filter != Filter::Tbr;
       drawBookRow(c, b, y, h, selected, !inSeriesList, r.tier);
       break;
     }
@@ -1083,7 +1121,8 @@ void Ui::drawBookRow(Canvas& c, const Book& b, int y, int h, bool selected, bool
     drawCover(c, b, x, y + 7);
     x += covers_->coverWidth() + 12;
     // centre the two text lines beside the cover
-    y += (h - (body + c.lineHeight(Font::Small) + 20)) / 2 - (v().screen == Screen::Home ? 4 : 0);
+    const bool bar = v().screen == Screen::Home || (v().screen == Screen::List && v().filter == Filter::Tbr && b.status == 'r');
+    y += (h - (body + c.lineHeight(Font::Small) + 20)) / 2 - (bar ? 4 : 0);
   }
   int right = W - M - 4;
   // right side: rating, or reading progress
@@ -1127,7 +1166,8 @@ void Ui::drawBookRow(Canvas& c, const Book& b, int y, int h, bool selected, bool
                                                   v().filter == Filter::Series || v().filter == Filter::Author ||
                                                   v().filter == Filter::Genre || v().filter == Filter::OnCard);
   if (statusShown && statusLabel(b.status) && b.status != 'r') chips[nchips++] = statusLabel(b.status);
-  if (!b.onCard() && sc != Screen::Tiers) chips[nchips++] = (b.flags & FLAG_NOT_OWNED) ? "Don't have" : "PC only";
+  const bool tbrList = sc == Screen::List && v().filter == Filter::Tbr;
+  if (!b.onCard() && sc != Screen::Tiers && !tbrList) chips[nchips++] = (b.flags & FLAG_NOT_OWNED) ? "Don't have" : "PC only";
   int cx = W - M - 4;
   const int y2 = y + 12 + body;
   for (int i = nchips - 1; i >= 0; i--) {
@@ -1138,7 +1178,7 @@ void Ui::drawBookRow(Canvas& c, const Book& b, int y, int h, bool selected, bool
   std::string l2 = fit(c, Font::Small, line2.c_str(), cx - x - 8);
   c.text(Font::Small, x, y2, l2.c_str());
 
-  if (b.status == 'r' && sc == Screen::Home) {
+  if (b.status == 'r' && (sc == Screen::Home || tbrList)) {
     // progress bar under the text
     const int bw = W - M - 6 - x;
     const int by = y + 18 + body + c.lineHeight(Font::Small);

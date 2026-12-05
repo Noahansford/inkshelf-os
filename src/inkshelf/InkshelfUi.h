@@ -66,7 +66,7 @@ class Ui {
 
   enum class Screen : uint8_t { Home, List, LookKinds, LookNames, Book, Tiers, TierSeries, Stats, Settings };
   enum class Filter : uint8_t {
-    All, Reading, Want, Read, Dnf, Unread, OnCard, NotOnCard, Nonfiction, Shelf, Series, Author, Genre
+    All, Reading, Want, Read, Dnf, Unread, OnCard, NotOnCard, Nonfiction, Shelf, Series, Author, Genre, Tbr
   };
   enum class Sort : uint8_t { Series, Author, Title, Rating, DateRead, Count };
   enum class LookKind : uint8_t { Shelves, Series, Authors, Genres };
@@ -102,7 +102,7 @@ class Ui {
   enum RowKind : uint8_t { R_BOOK, R_HEAD, R_MENU, R_SORT, R_NAME, R_TIERHEAD, R_TOGGLE, R_AUTHOR, R_SECTION, R_PREF, R_NOTE };
   enum Menu : int {
     M_ALL, M_WANT, M_READ, M_READING, M_SHELVES, M_LOOKUP, M_TIERS, M_STATS, M_FILES, M_TRANSFER, M_SETTINGS,
-    M_INKSETTINGS
+    M_INKSETTINGS, M_TBR
   };
 
   View& v() { return stack_.back(); }
@@ -112,6 +112,7 @@ class Ui {
   void rebuild();
   void buildHome();
   void buildList();
+  void buildTbr();
   void buildLookKinds();
   void buildLookNames();
   void buildTiers();
