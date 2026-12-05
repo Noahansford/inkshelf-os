@@ -52,6 +52,7 @@ ink::Ui::Prefs loadPrefs() {
   std::string text;
   if (Storage.readFileToString("INK", PREFS_PATH, 1024, text)) {
     if (text.find("covers=0") != std::string::npos) p.covers = false;
+    if (text.find("start=home") != std::string::npos) p.startTbr = false;
   }
   return p;
 }
@@ -62,8 +63,9 @@ void savePrefs(const ink::Ui::Prefs& p) {
     LOG_ERR("INK", "can't save %s", PREFS_PATH);
     return;
   }
-  const char* line = p.covers ? "covers=1\n" : "covers=0\n";
-  f.write(line, std::strlen(line));
+  std::string text = p.covers ? "covers=1\n" : "covers=0\n";
+  text += p.startTbr ? "start=tbr\n" : "start=home\n";
+  f.write(text.data(), text.size());
   f.close();
 }
 
@@ -126,7 +128,9 @@ void InkshelfActivity::onEnter() {
       if (from == HomeMenuItem::FILE_BROWSER) ui->startAt(ink::Ui::Start::Files);
       else if (from == HomeMenuItem::FILE_TRANSFER) ui->startAt(ink::Ui::Start::Transfer);
       else if (from == HomeMenuItem::SETTINGS_MENU) ui->startAt(ink::Ui::Start::Settings);
-      else ui->restore(gSaved);
+      else if (gSaved.depth > 0) ui->restore(gSaved);
+      // just unlocked (or first start): your TBR, unless set to the home menu
+      else if (ui->prefs().startTbr) ui->startAt(ink::Ui::Start::Tbr);
     }
   }
   fullRefreshNext = true;

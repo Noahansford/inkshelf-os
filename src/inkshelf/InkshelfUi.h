@@ -32,7 +32,8 @@ class Ui {
 
   // Your Inkshelf OS settings (kept on the card by the firmware).
   struct Prefs {
-    bool covers = true;  // book covers in lists
+    bool covers = true;    // book covers in lists
+    bool startTbr = true;  // open on the TBR (not the home menu) after unlocking
   };
   void setPrefs(const Prefs& p) { prefs_ = p; }
   const Prefs& prefs() const { return prefs_; }
@@ -53,7 +54,7 @@ class Ui {
   bool takeBigChange();
 
   // The menu entry to start on after coming back from Files / Settings / a book.
-  enum class Start { Top, Files, Transfer, Settings };
+  enum class Start { Top, Files, Transfer, Settings, Tbr };
   void startAt(Start s);
 
   // Navigation that survives leaving to read a book and coming back.

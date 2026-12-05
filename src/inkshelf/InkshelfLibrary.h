@@ -8,6 +8,7 @@
 // One record per line, fields separated by tabs (see osexport.go in Inkshelf).
 // The whole file is kept in one buffer and parsed in place; records point into
 // it, so a 300-book library costs about 35 KB of text plus 60 bytes a book.
+// Books that aren't on this reader's card are left out when it loads.
 
 namespace ink {
 

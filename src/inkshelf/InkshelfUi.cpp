@@ -95,6 +95,14 @@ void Ui::startAt(Start s) {
   stack_.clear();
   stack_.push_back(View{});
   rebuild();
+  if (s == Start::Tbr) {  // the TBR over the home menu, so Back goes to the menu
+    View t;
+    t.screen = Screen::List;
+    t.filter = Filter::Tbr;
+    stack_.push_back(t);
+    rebuild();
+    return;
+  }
   const int want = s == Start::Files ? M_FILES : s == Start::Transfer ? M_TRANSFER : s == Start::Settings ? M_SETTINGS : -1;
   if (want < 0) return;
   for (size_t i = 0; i < rows_.size(); i++)
@@ -289,7 +297,7 @@ void Ui::buildTbr() {
   }
   rows_.push_back({-1, R_SECTION, 0, "To be read", nullptr, 0});
   for (int16_t i : next) rows_.push_back({i, R_BOOK, -1, nullptr, nullptr, 0});
-  if (next.empty()) rows_.push_back({-1, R_NOTE, 0, "Your TBR is empty.", "Add books to it in Inkshelf on your PC, then sync.", 0});
+  if (next.empty()) rows_.push_back({-1, R_NOTE, 0, "Nothing on your TBR on this reader.", "Add books in Inkshelf on your PC, send them here, then sync.", 0});
 }
 
 void Ui::buildList() {
@@ -423,8 +431,7 @@ void Ui::buildLookNames() {
       const char* label;
       Filter f;
     } fixed[] = {{"Currently reading", Filter::Reading}, {"Want to read", Filter::Want}, {"Read", Filter::Read},
-                 {"Did not finish", Filter::Dnf}, {"Not started", Filter::Unread}, {"On this reader", Filter::OnCard},
-                 {"Only on the PC", Filter::NotOnCard}, {"Nonfiction", Filter::Nonfiction}};
+                 {"Did not finish", Filter::Dnf}, {"Not started", Filter::Unread}, {"Nonfiction", Filter::Nonfiction}};
     for (const auto& x : fixed) {
       const int n = count(x.f, nullptr);
       if (n) add(x.label, x.f, nullptr, n);
@@ -571,6 +578,9 @@ void Ui::buildSettings() {
   rows_.push_back({-1, R_PREF, 0, "Book covers", nullptr, 0});
   if (!covers_ || covers_->coverWidth() == 0)
     rows_.push_back({-1, R_NOTE, 0, "No covers on this card yet.", "Inkshelf on your PC adds them the next time it syncs.", 0});
+  rows_.push_back({-1, R_SECTION, 0, "Start screen", nullptr, 0});
+  rows_.push_back({-1, R_PREF, 1, "Open on TBR when unlocked", nullptr, 0});
+  rows_.push_back({-1, R_NOTE, 0, "Off opens the Inkshelf home menu instead.", nullptr, 0});
   rows_.push_back({-1, R_SECTION, 0, "Fonts", nullptr, 0});
   rows_.push_back({-1, R_NOTE, 0, "Font for book text", "Reader settings \xE2\x80\xBA Reader \xE2\x80\xBA Font Family", 0});
   rows_.push_back({-1, R_NOTE, 0, "Font for menus and these screens", "Reader settings \xE2\x80\xBA Display \xE2\x80\xBA UI Font", 0});
@@ -620,7 +630,7 @@ Action Ui::key(Key k) {
   actionPath_ = "";
   View& w = v();
   if (k == Key::Home) {
-    startAt(Start::Top);
+    startAt(prefs_.startTbr ? Start::Tbr : Start::Top);
     bigChange_ = true;
     return Action::None;
   }
@@ -668,7 +678,8 @@ Action Ui::activate() {
   switch (r.kind) {
     case R_BOOK: {
       const Book& b = lib_.books()[r.book];
-      if (screen == Screen::Home && b.onCard()) {  // currently reading: straight into the book
+      const bool tbrNow = screen == Screen::List && v().filter == Filter::Tbr && b.status == 'r';
+      if ((screen == Screen::Home || tbrNow) && b.onCard()) {  // currently reading: straight into the book
         actionPath_ = b.path;
         return Action::OpenBook;
       }
@@ -742,6 +753,7 @@ Action Ui::activate() {
       return Action::None;
     case R_PREF:
       if (r.tier == 0) prefs_.covers = !prefs_.covers;
+      if (r.tier == 1) prefs_.startTbr = !prefs_.startTbr;
       prefsChanged_ = true;
       bigChange_ = true;
       return Action::None;
@@ -770,7 +782,9 @@ Hints Ui::hints() const {
     if (r.kind == R_SORT) confirm = "Sort";
     else if (r.kind == R_TOGGLE && r.value == 0) confirm = "Switch";
     else if (r.kind == R_TOGGLE) confirm = "Pick";
-    else if (r.kind == R_BOOK && w.screen == Screen::Home) confirm = lib_.books()[r.book].onCard() ? "Read" : "Details";
+    else if (r.kind == R_BOOK && (w.screen == Screen::Home || (w.screen == Screen::List && w.filter == Filter::Tbr &&
+                                                                lib_.books()[r.book].status == 'r')))
+      confirm = lib_.books()[r.book].onCard() ? "Read" : "Details";
     else if (r.kind == R_BOOK) confirm = "Details";
     else if (r.kind == R_NAME && w.screen == Screen::TierSeries) confirm = "Choose";
     else if (r.kind == R_PREF) confirm = "Switch";
@@ -1089,7 +1103,7 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
     }
     case R_PREF: {
       c.text(Font::BodyBold, M + 6, y + (h - body) / 2, r.text);
-      const bool on = r.tier == 0 ? prefs_.covers : false;
+      const bool on = r.tier == 0 ? prefs_.covers : r.tier == 1 ? prefs_.startTbr : false;
       const int offW = chipWidth(c, "Off"), onW = chipWidth(c, "On");
       const int cy = y + (h - small - 4) / 2;
       drawChip(c, W - M - 4 - offW, cy, "Off", !on);
@@ -1266,7 +1280,6 @@ void Ui::drawBookPage(Canvas& c) {
       std::snprintf(d, sizeof d, "Read %s", b.dateRead);
       chip(d, false);
     }
-    chip(b.onCard() ? "On this reader" : (b.flags & FLAG_NOT_OWNED) ? "You don't have it" : "Only on the PC", false);
     y += c.lineHeight(Font::Small) + 22;
   }
 
@@ -1417,7 +1430,7 @@ void Ui::drawStats(Canvas& c) {
   // the library
   section("Your library");
   {
-    long total = 0, read = 0, rated = 0, onCard = 0, want = 0, sum = 0, pagesRead = 0;
+    long total = 0, read = 0, rated = 0, reading = 0, want = 0, sum = 0, pagesRead = 0;
     for (const auto& b : books) {
       total++;
       if (b.status == 'f') {
@@ -1425,14 +1438,14 @@ void Ui::drawStats(Canvas& c) {
         pagesRead += b.pages;
       }
       if (b.status == 'w') want++;
-      if (b.onCard()) onCard++;
+      if (b.status == 'r') reading++;
       if (b.score && !b.nonfiction()) {
         rated++;
         sum += b.score;
       }
     }
-    const char* labels[] = {"books", "read", "want to read", "on this reader", "pages in books read", "rated"};
-    const long values[] = {total, read, want, onCard, pagesRead, rated};
+    const char* labels[] = {"books", "read", "want to read", "reading now", "pages in books read", "rated"};
+    const long values[] = {total, read, want, reading, pagesRead, rated};
     tiles(labels, values, 6);
     if (rated) {
       char avg[48], s2[12];
@@ -1591,8 +1604,9 @@ void Ui::render(Canvas& c) {
     case Screen::List: {
       char right[16];
       int n = 0;
-      for (const auto& r : rows_) n += r.kind == R_BOOK;
-      std::snprintf(right, sizeof right, n == 1 ? "%d book" : "%d books", n);
+      for (const auto& r : rows_)
+        n += r.kind == R_BOOK && !(w.filter == Filter::Tbr && lib_.books()[r.book].status == 'r');
+      std::snprintf(right, sizeof right, w.filter == Filter::Tbr ? "%d to read" : n == 1 ? "%d book" : "%d books", n);
       const int y = drawHeader(c, listTitle(), right);
       drawRows(c, y);
       break;

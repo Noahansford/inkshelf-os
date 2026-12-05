@@ -125,7 +125,8 @@ bool Library::load(std::string&& text) {
       b.percent = static_cast<uint8_t>(pct < 0 ? 0 : (pct > 100 ? 100 : pct));
       b.cover = (n > 20 && f[20][0]) ? static_cast<int16_t>(std::strtol(f[20], nullptr, 10)) : -1;
       b.tbr = n > 21 ? num16(f[21]) : 0;
-      books_.push_back(b);
+      // only books on this reader's card are shown on it
+      if (b.onCard()) books_.push_back(b);
     }
   }
   if (!sawHeader) {
