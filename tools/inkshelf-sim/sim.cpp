@@ -255,6 +255,10 @@ int main(int argc, char** argv) {
   shot("24-settings", [](Ui& ui, Canvas&) { ui.openForPreview(10, 0); });
   shot("25-tbr", [](Ui& ui, Canvas&) { ui.openForPreview(11, 0); });
   shot("26-home-tbr", [](Ui&, Canvas&) {});
+  shot("27-series-scrolled", [&](Ui& ui, Canvas& c) {
+    ui.openForPreview(1, 0);
+    for (int i = 0; i < 40; i++) keys(ui, c, {Key::Next});
+  });
   coversWanted = false;
   shot("01-home", [](Ui&, Canvas&) {});
   shot("02-all-series", [](Ui& ui, Canvas&) { ui.openForPreview(1, 0); });

@@ -334,20 +334,22 @@ void Ui::buildList() {
   for (size_t i = 0; i < books.size(); i++)
     if (passes(books[i])) idx.push_back(static_cast<int16_t>(i));
 
+  // Series order: by author (last name) first, then that author's series
+  // together (each in order), then the author's books not in a series.
+  auto authorKey = [&](const Book& b) -> const char* {
+    if (b.series[0]) return seriesAuthor(b.series);
+    return b.authorSort[0] ? b.authorSort : b.author;
+  };
   auto bySeries = [&](const Book& a, const Book& b) {
+    int c = compareNoCase(authorKey(a), authorKey(b));
+    if (c) return c < 0;
     const bool sa = a.series[0], sb = b.series[0];
-    if (sa != sb) return sa;  // series first, standalones after
+    if (sa != sb) return sa;  // the author's series first, then their other books
     if (sa) {
-      // by the series' author (last name), then series, so an author's series sit together
-      int c = compareNoCase(seriesAuthor(a.series), seriesAuthor(b.series));
-      if (c) return c < 0;
       c = compareTitles(a.series, b.series);
       if (c) return c < 0;
       if (a.index != b.index) return a.index < b.index;
-      return compareTitles(a.title, b.title) < 0;
     }
-    const int c = compareNoCase(a.authorSort, b.authorSort);
-    if (c) return c < 0;
     return compareTitles(a.title, b.title) < 0;
   };
   auto byAuthor = [&](const Book& a, const Book& b) {
@@ -386,8 +388,12 @@ void Ui::buildList() {
     const char* sub = nullptr;
     switch (sort) {
       case Sort::Series:
-        head = b.series[0] ? b.series : "Not in a series";
-        if (b.series[0]) sub = b.author;
+        if (b.series[0]) {
+          head = b.series;
+          sub = b.author;
+        } else {
+          head = std::string("Other books by ") + (b.author[0] ? b.author : "unknown author");
+        }
         break;
       case Sort::Author: head = b.author[0] ? b.author : "Unknown author"; break;
       case Sort::Title: {
