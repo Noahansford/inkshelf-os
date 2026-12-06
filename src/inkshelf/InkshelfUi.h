@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -148,6 +149,11 @@ class Ui {
   const Library& lib_;
   std::vector<View> stack_;
   std::vector<Row> rows_;
+  // series name -> its author's sort name ("Last, First"), so an author's series sit together
+  const char* seriesAuthor(const char* series);
+  const char* seriesAuthorName(const char* series);  // as shown ("First Last")
+  const Book* seriesFirst(const char* series);
+  std::map<std::string, const Book*> seriesFirst_;
   std::deque<std::string> owned_;  // text the rows point at (headings built on the fly); deque keeps it in place
   std::vector<int16_t> listBooks_;  // books of the list the book page was opened from
   int lastPageRows_ = 8;

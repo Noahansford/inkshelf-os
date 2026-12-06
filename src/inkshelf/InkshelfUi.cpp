@@ -300,6 +300,29 @@ void Ui::buildTbr() {
   if (next.empty()) rows_.push_back({-1, R_NOTE, 0, "Nothing on your TBR on this reader.", "Add books in Inkshelf on your PC, send them here, then sync.", 0});
 }
 
+// The author of a series is the author of its earliest book in the library.
+const Book* Ui::seriesFirst(const char* series) {
+  if (seriesFirst_.empty()) {
+    for (const Book& b : lib_.books()) {
+      if (!b.series[0]) continue;
+      const float idx = b.index > 0 ? b.index : 9999.f;
+      auto it = seriesFirst_.find(b.series);
+      if (it == seriesFirst_.end() || idx < (it->second->index > 0 ? it->second->index : 9999.f)) seriesFirst_[b.series] = &b;
+    }
+    if (seriesFirst_.empty()) seriesFirst_[""] = nullptr;  // built (no series)
+  }
+  auto it = seriesFirst_.find(series);
+  return it == seriesFirst_.end() ? nullptr : it->second;
+}
+const char* Ui::seriesAuthor(const char* series) {
+  const Book* b = seriesFirst(series);
+  return !b ? "" : b->authorSort[0] ? b->authorSort : b->author;
+}
+const char* Ui::seriesAuthorName(const char* series) {
+  const Book* b = seriesFirst(series);
+  return b ? b->author : "";
+}
+
 void Ui::buildList() {
   if (v().filter == Filter::Tbr) {
     buildTbr();
@@ -315,7 +338,10 @@ void Ui::buildList() {
     const bool sa = a.series[0], sb = b.series[0];
     if (sa != sb) return sa;  // series first, standalones after
     if (sa) {
-      const int c = compareTitles(a.series, b.series);
+      // by the series' author (last name), then series, so an author's series sit together
+      int c = compareNoCase(seriesAuthor(a.series), seriesAuthor(b.series));
+      if (c) return c < 0;
+      c = compareTitles(a.series, b.series);
       if (c) return c < 0;
       if (a.index != b.index) return a.index < b.index;
       return compareTitles(a.title, b.title) < 0;
@@ -452,6 +478,10 @@ void Ui::buildLookNames() {
     if (v().look != LookKind::Authors) {
       if (strncasecmp(k, "the ", 4) == 0) k += 4;
     }
+    if (v().look == LookKind::Series) {  // series by their author's last name, then name
+      for (const char* p = seriesAuthor(name); *p; p++) key += static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
+      key += '\x02';
+    }
     for (const char* p = k; *p; p++) key += static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
     key += '\x01';
     key += name;
@@ -460,7 +490,17 @@ void Ui::buildLookNames() {
     e.second++;
   }
   const Filter f = v().look == LookKind::Series ? Filter::Series : v().look == LookKind::Authors ? Filter::Author : Filter::Genre;
-  for (const auto& kv : names) add(kv.second.first, f, kv.second.first, kv.second.second);
+  const char* lastAuthor = nullptr;
+  for (const auto& kv : names) {
+    if (v().look == LookKind::Series) {  // a heading for each author
+      const char* a = seriesAuthorName(kv.second.first);
+      if (!lastAuthor || compareNoCase(a, lastAuthor) != 0) {
+        rows_.push_back({-1, R_SECTION, 0, a[0] ? a : "Unknown author", nullptr, 0});
+        lastAuthor = a;
+      }
+    }
+    add(kv.second.first, f, kv.second.first, kv.second.second);
+  }
 }
 
 void Ui::buildTiers() {
@@ -1615,7 +1655,9 @@ void Ui::render(Canvas& c) {
     case Screen::LookNames: {
       const char* t = w.look == LookKind::Shelves ? "Shelves" : w.look == LookKind::Series ? "Series" : w.look == LookKind::Authors ? "Authors" : "Genres";
       char right[16];
-      std::snprintf(right, sizeof right, "%d", static_cast<int>(rows_.size()));
+      int names = 0;
+      for (const auto& r : rows_) names += r.kind == R_NAME;
+      std::snprintf(right, sizeof right, "%d", names);
       drawRows(c, drawHeader(c, t, w.look == LookKind::Shelves ? "" : right));
       break;
     }
