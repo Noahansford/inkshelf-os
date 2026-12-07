@@ -29,7 +29,7 @@ struct Hints {
 
 class Ui {
  public:
-  explicit Ui(const Library& lib, CoverSource* covers = nullptr);
+  explicit Ui(Library& lib, CoverSource* covers = nullptr);
 
   // Your Inkshelf OS settings (kept on the card by the firmware).
   struct Prefs {
@@ -40,6 +40,8 @@ class Ui {
   const Prefs& prefs() const { return prefs_; }
   // True once after a setting changed (time to save it).
   bool takePrefsChanged();
+  // True once after you rated a book here; book = its index (time to save it).
+  bool takeRated(int& book);
 
   // Touch screens (Picco): a back arrow in the header, a Read button on a book's page.
   void setTouch(bool on) { touch_ = on; }
@@ -66,7 +68,7 @@ class Ui {
   // For the preview tool: go straight to a screen.
   void openForPreview(int what, int arg = 0);
 
-  enum class Screen : uint8_t { Home, List, LookKinds, LookNames, Book, Tiers, TierSeries, Stats, Settings };
+  enum class Screen : uint8_t { Home, List, LookKinds, LookNames, Book, Tiers, TierSeries, Stats, Settings, BookMenu, RatePick };
   enum class Filter : uint8_t {
     All, Reading, Want, Read, Dnf, Unread, OnCard, NotOnCard, Nonfiction, Shelf, Series, Author, Genre, Tbr
   };
@@ -83,10 +85,11 @@ class Ui {
     int top = 0;
     int scroll = 0;  // stats page
     int book = -1;   // book page
+    int part = 0;    // rating part being picked (0..4)
   };
 
   struct Saved {
-    View stack[6];
+    View stack[8];
     int depth = 0;
     bool tierAuthors = false;
     const char* tierSeries = nullptr;
@@ -101,10 +104,10 @@ class Ui {
     const char* sub;      // second line or count text
     int value;            // menu: target, names: count, author tier: avg ×100
   };
-  enum RowKind : uint8_t { R_BOOK, R_HEAD, R_MENU, R_SORT, R_NAME, R_TIERHEAD, R_TOGGLE, R_AUTHOR, R_SECTION, R_PREF, R_NOTE };
+  enum RowKind : uint8_t { R_BOOK, R_HEAD, R_MENU, R_SORT, R_NAME, R_TIERHEAD, R_TOGGLE, R_AUTHOR, R_SECTION, R_PREF, R_NOTE, R_RATE, R_PICK };
   enum Menu : int {
     M_ALL, M_WANT, M_READ, M_READING, M_SHELVES, M_LOOKUP, M_TIERS, M_STATS, M_FILES, M_TRANSFER, M_SETTINGS,
-    M_INKSETTINGS, M_TBR
+    M_INKSETTINGS, M_TBR, M_READBOOK, M_CLEARRATING
   };
 
   View& v() { return stack_.back(); }
@@ -120,6 +123,9 @@ class Ui {
   void buildTiers();
   void buildTierSeries();
   void buildSettings();
+  void buildBookMenu();
+  static const char* partName(int part);
+  void buildRatePick();
   bool coversOn() const;
   void drawCover(Canvas& c, const Book& b, int x, int y);
   bool passes(const Book& b) const;
@@ -146,7 +152,8 @@ class Ui {
 
   Action activate();
 
-  const Library& lib_;
+  Library& lib_;
+  int rated_ = -1;
   std::vector<View> stack_;
   std::vector<Row> rows_;
   // series name -> its author's sort name ("Last, First"), so an author's series sit together
@@ -176,6 +183,7 @@ class Ui {
   std::vector<Hit> hits_;
   int backX_ = -1, backY_ = 0, backW_ = 0, backH_ = 0;  // header back arrow
   int readX_ = -1, readY_ = 0, readW_ = 0, readH_ = 0;  // book page Read button
+  int rateX_ = -1, rateY_ = 0, rateW_ = 0, rateH_ = 0;  // book page Rate button (touch)
   int sortChipX_[8] = {}, sortChipW_[8] = {}, sortChipSort_[8] = {};
   int sortChipCount_ = 0;
 };

@@ -5,6 +5,7 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -44,7 +45,36 @@ bool loadLibrary() {
   gLoaded = gLibrary.load(std::move(text));
   gLoadedSize = gLoaded ? size : 0;
   if (!gLoaded) LOG_ERR("INK", "%s", gLibrary.error());
+  // ratings made here that Inkshelf hasn't picked up yet
+  std::string pending;
+  if (gLoaded && Storage.readFileToString("INK", ink::RATINGS_PATH, 64 * 1024, pending)) {
+    const int n = gLibrary.applyRatings(pending);
+    LOG_INF("INK", "%d ratings waiting for Inkshelf", n);
+    (void)n;
+  }
   return gLoaded;
+}
+
+// A rating you made here, added to the file Inkshelf picks up at the next sync.
+void saveRating(const ink::Book& b) {
+  if (!b.onCard()) return;
+  std::string text;
+  Storage.readFileToString("INK", ink::RATINGS_PATH, 64 * 1024, text);
+  char line[64];
+  text += "R\t";
+  text += b.path;
+  for (int k = 0; k < 5; k++) {
+    std::snprintf(line, sizeof line, "\t%u", static_cast<unsigned>(b.parts[k]));
+    text += line;
+  }
+  text += "\n";
+  HalFile f = Storage.open(ink::RATINGS_PATH, O_WRITE | O_CREAT | O_TRUNC);
+  if (!f) {
+    LOG_ERR("INK", "can't save %s", ink::RATINGS_PATH);
+    return;
+  }
+  f.write(text.data(), text.size());
+  f.close();
 }
 
 ink::Ui::Prefs loadPrefs() {
@@ -150,6 +180,8 @@ void InkshelfActivity::handle(ink::Key key) { act(ui ? ui->key(key) : ink::Actio
 void InkshelfActivity::act(ink::Action a) {
   if (!ui) return;
   if (ui->takePrefsChanged()) savePrefs(ui->prefs());
+  int rated = -1;
+  if (ui->takeRated(rated) && rated >= 0) saveRating(gLibrary.books()[rated]);
   switch (a) {
     case ink::Action::OpenBook: {
       ui->save(gSaved);

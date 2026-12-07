@@ -276,5 +276,15 @@ int main(int argc, char** argv) {
   shot("14-shelves", [](Ui& ui, Canvas&) { ui.openForPreview(7, 0); });
   shot("15-read-date", [](Ui& ui, Canvas&) { ui.openForPreview(8, 4); });
   shot("16-home-scrolled", [&](Ui& ui, Canvas& c) { keys(ui, c, {Key::Next, Key::Next, Key::Next, Key::Next, Key::Next, Key::Next, Key::Next, Key::Next}); });
+  shot("28-book-options", [](Ui& ui, Canvas&) { ui.openForPreview(12, 1); });
+  shot("29-rate-pick", [](Ui& ui, Canvas&) { ui.openForPreview(13, 1); });
+  shot("31-book-touch", [](Ui& ui, Canvas&) { ui.setTouch(true); ui.openForPreview(6, 1); });
+  // rate Characters down three quarter steps: the overall changes (this edits the library, so it's last)
+  shot("30-rated", [&](Ui& ui, Canvas& c) {
+    ui.openForPreview(13, 1);
+    keys(ui, c, {Key::Next, Key::Next, Key::Next, Key::Confirm});
+    int bi = -1;
+    std::printf("rated: %d book %d\n", ui.takeRated(bi) ? 1 : 0, bi);
+  });
   return 0;
 }

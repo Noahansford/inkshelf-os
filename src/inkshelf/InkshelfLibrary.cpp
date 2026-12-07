@@ -45,6 +45,54 @@ int compareNoCase(const char* a, const char* b) {
   return strcasecmp(a, b);
 }
 
+void Library::setRating(size_t i, const uint16_t parts[5]) {
+  if (i >= books_.size()) return;
+  Book& b = books_[i];
+  unsigned sum = 0, n = 0;
+  for (int k = 0; k < 5; k++) {
+    b.parts[k] = parts[k];
+    if (parts[k]) {
+      sum += parts[k];
+      n++;
+    }
+  }
+  b.score = n ? static_cast<uint16_t>((sum + n / 2) / n) : 0;
+}
+
+int Library::applyRatings(const std::string& text) {
+  int n = 0;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string::npos) end = text.size();
+    std::string line = text.substr(pos, end - pos);
+    pos = end + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    // R path e c p pr w
+    std::vector<std::string> f;
+    size_t a = 0;
+    while (true) {
+      const size_t t = line.find('\t', a);
+      f.push_back(line.substr(a, t == std::string::npos ? std::string::npos : t - a));
+      if (t == std::string::npos) break;
+      a = t + 1;
+    }
+    if (f.size() < 7 || f[0] != "R" || f[1].empty()) continue;
+    uint16_t parts[5];
+    for (int k = 0; k < 5; k++) {
+      const long v = std::strtol(f[2 + k].c_str(), nullptr, 10);
+      parts[k] = static_cast<uint16_t>(v < 0 ? 0 : v > 500 ? 500 : v);
+    }
+    for (size_t i = 0; i < books_.size(); i++)
+      if (std::strcmp(books_[i].path, f[1].c_str()) == 0) {
+        setRating(i, parts);
+        n++;
+        break;
+      }
+  }
+  return n;
+}
+
 int compareTitles(const char* a, const char* b) { return compareNoCase(skipArticle(a), skipArticle(b)); }
 
 bool Book::onShelf(const char* name) const {

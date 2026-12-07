@@ -55,7 +55,7 @@ void fmtThousands(long v, char* out, size_t n) {
 
 }  // namespace
 
-Ui::Ui(const Library& lib, CoverSource* covers) : lib_(lib), covers_(covers) {
+Ui::Ui(Library& lib, CoverSource* covers) : lib_(lib), covers_(covers) {
   stack_.push_back(View{});
   rebuild();
 }
@@ -70,8 +70,15 @@ bool Ui::coversOn() const { return prefs_.covers && covers_ && covers_->coverWid
 
 // ---------------------------------------------------------------- navigation
 
+bool Ui::takeRated(int& book) {
+  if (rated_ < 0) return false;
+  book = rated_;
+  rated_ = -1;
+  return true;
+}
+
 void Ui::push(const View& nv) {
-  if (stack_.size() >= 6) stack_.erase(stack_.begin() + 1);  // keep Home at the bottom
+  if (stack_.size() >= 8) stack_.erase(stack_.begin() + 1);  // keep Home at the bottom
   stack_.push_back(nv);
   bigChange_ = true;
   rebuild();
@@ -110,7 +117,7 @@ void Ui::startAt(Start s) {
 }
 
 void Ui::save(Saved& out) const {
-  out.depth = static_cast<int>(std::min<size_t>(stack_.size(), 6));
+  out.depth = static_cast<int>(std::min<size_t>(stack_.size(), 8));
   for (int i = 0; i < out.depth; i++) out.stack[i] = stack_[i];
   out.tierAuthors = tierAuthors_;
   out.tierSeries = tierSeries_;
@@ -122,11 +129,14 @@ void Ui::restore(const Saved& in) {
   for (int i = 0; i < in.depth; i++) stack_.push_back(in.stack[i]);
   tierAuthors_ = in.tierAuthors;
   tierSeries_ = in.tierSeries;
-  // the book page needs the list it came from
+  // the book page needs the list it came from (for Prev / Next)
   if (v().screen == Screen::Book && stack_.size() > 1) {
     const View keep = v();
     stack_.pop_back();
     rebuild();
+    listBooks_.clear();
+    for (const auto& r : rows_)
+      if (r.kind == R_BOOK) listBooks_.push_back(r.book);
     stack_.push_back(keep);
   }
   rebuild();
@@ -162,6 +172,25 @@ void Ui::openForPreview(int what, int arg) {
     case 8: nv.screen = Screen::List; nv.filter = Filter::Read; nv.sort = static_cast<Sort>(arg); break;
     case 10: nv.screen = Screen::Settings; break;
     case 11: nv.screen = Screen::List; nv.filter = Filter::Tbr; break;
+    case 12:    // a book's options / a part's stars: the arg-th rated book of the Read list
+    case 13: {
+      openForPreview(6, arg);
+      View m;
+      m.screen = Screen::BookMenu;
+      m.book = v().book;
+      m.sel = 2;
+      push(m);
+      if (what == 13) {
+        View p;
+        p.screen = Screen::RatePick;
+        p.book = m.book;
+        p.part = 1;
+        const int cur = lib_.books()[m.book].parts[1];
+        p.sel = cur ? 1 + (500 - cur) / 25 : 18;
+        push(p);
+      }
+      return;
+    }
     case 9: {
       nv.screen = Screen::Tiers;
       for (const auto& b : lib_.books())
@@ -186,6 +215,8 @@ void Ui::rebuild() {
     case Screen::Tiers: buildTiers(); break;
     case Screen::TierSeries: buildTierSeries(); break;
     case Screen::Settings: buildSettings(); break;
+    case Screen::BookMenu: buildBookMenu(); break;
+    case Screen::RatePick: buildRatePick(); break;
     default: break;
   }
   if (!rows_.empty()) {
@@ -321,6 +352,40 @@ const char* Ui::seriesAuthor(const char* series) {
 const char* Ui::seriesAuthorName(const char* series) {
   const Book* b = seriesFirst(series);
   return b ? b->author : "";
+}
+
+const char* Ui::partName(int part) {
+  static const char* names[5] = {"Emotional impact", "Characters", "Plot", "Dialogue / prose", "Worldbuilding / magic"};
+  return names[part < 0 || part > 4 ? 0 : part];
+}
+
+// A book's options: read it, and your rating, part by part.
+void Ui::buildBookMenu() {
+  const Book& b = lib_.books()[v().book];
+  if (b.onCard()) rows_.push_back({-1, R_MENU, 0, "Read", nullptr, M_READBOOK});
+  rows_.push_back({-1, R_SECTION, 0, "Your rating", nullptr, 0});
+  if (b.nonfiction()) {
+    rows_.push_back({-1, R_NOTE, 0, "Nonfiction isn't rated.", nullptr, 0});
+    return;
+  }
+  for (int k = 0; k < 5; k++) rows_.push_back({static_cast<int16_t>(v().book), R_RATE, static_cast<int16_t>(k), partName(k), nullptr, b.parts[k]});
+  if (b.score) {
+    char sc[12];
+    scoreText(b.score, sc, sizeof sc);
+    owned_.push_back(std::string(sc) + "  ·  tier " + lib_.tiers()[lib_.tierFor(b.score)].name);
+    rows_.push_back({-1, R_NOTE, 0, "Overall (the average of the parts you rated)", owned_.back().c_str(), 0});
+    rows_.push_back({-1, R_MENU, 0, "Clear rating", nullptr, M_CLEARRATING});
+  } else {
+    rows_.push_back({-1, R_NOTE, 0, "Rate any parts that apply; skip the rest.", "Not rated yet", 0});
+  }
+  rows_.push_back({-1, R_NOTE, 0, "Inkshelf on your PC gets it at the next sync.", nullptr, 0});
+}
+
+// Stars for one part, in quarter steps, or leave the part out.
+void Ui::buildRatePick() {
+  rows_.push_back({-1, R_SECTION, 0, "How many stars?", nullptr, 0});
+  for (int s = 500; s >= 100; s -= 25) rows_.push_back({-1, R_PICK, 0, nullptr, nullptr, s});
+  rows_.push_back({-1, R_PICK, 0, "Leave this part out", nullptr, 0});
 }
 
 void Ui::buildList() {
@@ -699,9 +764,11 @@ Action Ui::key(Key k) {
       w.book = *(it - 1);
       bigChange_ = true;
     }
-    if (k == Key::Confirm && w.book >= 0 && lib_.books()[w.book].onCard()) {
-      actionPath_ = lib_.books()[w.book].path;
-      return Action::OpenBook;
+    if (k == Key::Confirm && w.book >= 0) {  // options: read it, rate it
+      View nv;
+      nv.screen = Screen::BookMenu;
+      nv.book = w.book;
+      push(nv);
     }
     return Action::None;
   }
@@ -752,6 +819,19 @@ Action Ui::activate() {
         case M_FILES: return Action::Files;
         case M_TRANSFER: return Action::Transfer;
         case M_SETTINGS: return Action::Settings;
+        case M_READBOOK: {
+          const Book& b = lib_.books()[v().book];
+          actionPath_ = b.path;
+          pop();  // come back to the book's page
+          return Action::OpenBook;
+        }
+        case M_CLEARRATING: {
+          const uint16_t none[5] = {0, 0, 0, 0, 0};
+          lib_.setRating(static_cast<size_t>(v().book), none);
+          rated_ = v().book;
+          rebuild();
+          return Action::None;
+        }
         default: return Action::None;
       }
       push(nv);
@@ -787,6 +867,25 @@ Action Ui::activate() {
         push(nv);
       }
       return Action::None;
+    case R_RATE: {  // pick a part's stars
+      const int cur = lib_.books()[v().book].parts[r.tier];
+      nv.screen = Screen::RatePick;
+      nv.book = v().book;
+      nv.part = r.tier;
+      nv.sel = cur ? 1 + (500 - cur) / 25 : 18;  // the row with the current value
+      push(nv);
+      return Action::None;
+    }
+    case R_PICK: {
+      const Book& b = lib_.books()[v().book];
+      uint16_t parts[5];
+      for (int k = 0; k < 5; k++) parts[k] = b.parts[k];
+      parts[v().part] = static_cast<uint16_t>(r.value);
+      lib_.setRating(static_cast<size_t>(v().book), parts);
+      rated_ = v().book;
+      pop();
+      return Action::None;
+    }
     case R_TOGGLE:
       if (r.value == 0) {
         tierAuthors_ = !tierAuthors_;
@@ -819,7 +918,8 @@ Hints Ui::hints() const {
   const View& w = v();
   if (w.screen == Screen::Book) {
     const bool can = w.book >= 0 && lib_.books()[w.book].onCard();
-    return {"Back", can ? "Read" : "", "Prev", "Next"};
+    (void)can;
+    return {"Back", "Options", "Prev", "Next"};
   }
   if (w.screen == Screen::Stats) return {"Back", "", "Up", "Down"};
   const char* confirm = "Open";
@@ -832,6 +932,10 @@ Hints Ui::hints() const {
                                                                 lib_.books()[r.book].status == 'r')))
       confirm = lib_.books()[r.book].onCard() ? "Read" : "Details";
     else if (r.kind == R_BOOK) confirm = "Details";
+    else if (r.kind == R_RATE) confirm = "Change";
+    else if (r.kind == R_PICK) confirm = "Choose";
+    else if (r.kind == R_MENU && r.value == M_READBOOK) confirm = "Read";
+    else if (r.kind == R_MENU && r.value == M_CLEARRATING) confirm = "Clear";
     else if (r.kind == R_NAME && w.screen == Screen::TierSeries) confirm = "Choose";
     else if (r.kind == R_PREF) confirm = "Switch";
   }
@@ -963,6 +1067,8 @@ int Ui::rowHeight(const Row& r) const {
       return coversOn() ? std::max(text, covers_->coverHeight() + 14) : text;
     }
     case R_PREF: return body + 24;
+    case R_RATE: return body + 24;
+    case R_PICK: return body + 18;
     case R_NOTE: return small + body + 12;
     case R_HEAD: return body + (r.sub ? small : 0) + 16;
     case R_SECTION: return small + 18;
@@ -1156,6 +1262,36 @@ void Ui::drawRow(Canvas& c, const Row& r, int y, int h, bool selected) {
       drawChip(c, W - M - 10 - offW - onW, cy, "On", on);
       break;
     }
+    case R_RATE: {
+      c.text(Font::BodyBold, M + 6, y + (h - body) / 2, r.text);
+      const int cy = y + h / 2;
+      int rx = W - M - 4;
+      if (r.value) {
+        char sc[12];
+        scoreText(static_cast<uint16_t>(r.value), sc, sizeof sc);
+        const int tw = c.textWidth(Font::Body, sc);
+        c.text(Font::Body, rx - tw, y + (h - body) / 2, sc);
+        rx -= tw + 12;
+        for (int i = 4; i >= 0; i--) drawStar(c, rx - 9 - (4 - i) * 20, cy, 8, r.value >= (i + 1) * 100 - 12);
+      } else {
+        const int tw = c.textWidth(Font::Small, "not rated");
+        c.text(Font::Small, rx - tw, y + (h - small) / 2, "not rated");
+      }
+      break;
+    }
+    case R_PICK: {
+      const int cy = y + h / 2;
+      if (!r.value) {
+        c.text(Font::BodyBold, M + 6, y + (h - body) / 2, r.text);
+        break;
+      }
+      // whole stars filled; the number shows the quarters
+      for (int i = 0; i < 5; i++) drawStar(c, M + 18 + i * 30, cy, 11, r.value >= (i + 1) * 100);
+      char sc[12];
+      scoreText(static_cast<uint16_t>(r.value), sc, sizeof sc);
+      c.text(Font::BodyBold, M + 18 + 5 * 30, y + (h - body) / 2, sc);
+      break;
+    }
     case R_NOTE:
       if (r.text[0]) c.text(Font::Small, M + 6, y + 6, fit(c, Font::Small, r.text, W - 2 * M - 12).c_str());
       if (r.sub) c.text(Font::BodyBold, M + 6, y + 4 + small, fit(c, Font::BodyBold, r.sub, W - 2 * M - 12).c_str());
@@ -1330,23 +1466,35 @@ void Ui::drawBookPage(Canvas& c) {
   }
 
   readX_ = -1;
-  if (touch_ && b.onCard()) {
-    // a button to tap, at the bottom
+  rateX_ = -1;
+  if (touch_) {
+    // buttons to tap, at the bottom: Read (dark) and Rate
     const int bh = c.lineHeight(Font::BodyBold) + 18;
-    readW_ = W - 2 * M;
-    readH_ = bh;
-    readX_ = M;
-    readY_ = c.height() - c.bottomReserved() - bh - 10;
-    c.roundFill(readX_, readY_, readW_, readH_, 10, Shade::Black);
-    const int tw = c.textWidth(Font::BodyBold, "Read");
-    c.text(Font::BodyBold, readX_ + (readW_ - tw) / 2, readY_ + 9, "Read", false);
+    const int by = c.height() - c.bottomReserved() - bh - 10;
+    const bool canRead = b.onCard(), canRate = !b.nonfiction();
+    const int gap = 10, full = W - 2 * M;
+    const int rw = canRead && canRate ? (full - gap) / 2 : full;
+    int bx = M;
+    if (canRead) {
+      readX_ = bx, readY_ = by, readW_ = rw, readH_ = bh;
+      c.roundFill(readX_, readY_, readW_, readH_, 10, Shade::Black);
+      const int tw = c.textWidth(Font::BodyBold, "Read");
+      c.text(Font::BodyBold, readX_ + (readW_ - tw) / 2, readY_ + 9, "Read", false);
+      bx += rw + gap;
+    }
+    if (canRate) {
+      rateX_ = bx, rateY_ = by, rateW_ = canRead ? full - rw - gap : full, rateH_ = bh;
+      c.roundRect(rateX_, rateY_, rateW_, rateH_, 10, 2);
+      const int tw = c.textWidth(Font::BodyBold, "Rate");
+      c.text(Font::BodyBold, rateX_ + (rateW_ - tw) / 2, rateY_ + 9, "Rate");
+    }
   }
   if (b.nonfiction()) {
     c.text(Font::Small, x, y, "Nonfiction isn't rated.");
     return;
   }
   if (!b.score) {
-    c.text(Font::Small, x, y, b.status == 'f' ? "Not rated yet. Rate it in Inkshelf on your PC." : "No rating yet.");
+    c.text(Font::Small, x, y, touch_ ? "Not rated yet. Tap Rate to rate it." : "Not rated yet. Press Options to rate it.");
     return;
   }
   // overall score and tier
@@ -1595,7 +1743,11 @@ Action Ui::tap(int x, int y) {
   if (backX_ >= 0 && x < backX_ + backW_ && y < backY_ + backH_) return key(Key::Back);
   View& w = v();
   if (w.screen == Screen::Book) {
-    if (readX_ >= 0 && x >= readX_ && x < readX_ + readW_ && y >= readY_ && y < readY_ + readH_) return key(Key::Confirm);
+    if (readX_ >= 0 && x >= readX_ && x < readX_ + readW_ && y >= readY_ && y < readY_ + readH_) {
+      actionPath_ = lib_.books()[w.book].path;
+      return Action::OpenBook;
+    }
+    if (rateX_ >= 0 && x >= rateX_ && x < rateX_ + rateW_ && y >= rateY_ && y < rateY_ + rateH_) return key(Key::Confirm);
     if (x < canvasW_ / 3) return key(Key::Prev);
     if (x > canvasW_ * 2 / 3) return key(Key::Next);
     return Action::None;
@@ -1671,6 +1823,12 @@ void Ui::render(Canvas& c) {
     case Screen::TierSeries: drawRows(c, drawHeader(c, "Pick a series", "")); break;
     case Screen::Book: drawBookPage(c); break;
     case Screen::Settings: drawRows(c, drawHeader(c, "Inkshelf settings", "")); break;
+    case Screen::BookMenu: {
+      const std::string t = fit(c, Font::TitleBold, lib_.books()[w.book].title, c.width() * 3 / 4);
+      drawRows(c, drawHeader(c, t.c_str(), ""));
+      break;
+    }
+    case Screen::RatePick: drawRows(c, drawHeader(c, partName(w.part), "")); break;
     case Screen::Stats: drawStats(c); break;
   }
 }

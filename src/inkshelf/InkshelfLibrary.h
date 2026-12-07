@@ -17,6 +17,11 @@ constexpr const char* LIBRARY_PATH = "/.inkshelf-library.txt";
 // one 1-bit image per slot.
 constexpr const char* COVERS_PATH = "/.inkshelf-covers.bin";
 constexpr size_t LIBRARY_MAX_BYTES = 192 * 1024;
+// Ratings made on the reader, for Inkshelf to pick up at the next sync (it
+// deletes the file once it has them). One line per rating, newest last:
+//   R <tab> path <tab> emotion <tab> characters <tab> plot <tab> prose <tab> world
+// parts are stars ×100 (100..500), 0 = left out; all 0 = rating cleared.
+constexpr const char* RATINGS_PATH = "/.inkshelf-ratings.txt";
 
 enum BookFlag : uint8_t { FLAG_NONFICTION = 1, FLAG_NOT_OWNED = 2, FLAG_PAPER = 4 };
 
@@ -79,6 +84,12 @@ class Library {
   long stat(const char* key) const;
   // Tier index for a score ×100 (tiers are best first).
   int tierFor(uint16_t score) const;
+
+  // A rating made on the reader: sets the parts and works out the overall
+  // (the average of the parts that aren't 0).
+  void setRating(size_t book, const uint16_t parts[5]);
+  // Applies the ratings file (pending ratings made on this reader). Returns how many.
+  int applyRatings(const std::string& text);
 
  private:
   std::string text_;
